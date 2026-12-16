@@ -1,27 +1,23 @@
 <application>
    <name>web_teleop_server</name>
+   <description>Web interface to drive the robot</description>
 
-   <!-- modules -->
+   <!-- workdir: folder of the repository on the machine that runs the server.
+        options: more options of server.py, listed in README.md -->
+   <def-param-value name="workdir">$ENV{WEB_TELEOP_SOURCE_DIR}</def-param-value>
+   <def-param-value name="node">console</def-param-value>
+   <def-param-value name="camera">/freeFloorViewer/floorEnhanced:o</def-param-value>
+   <def-param-value name="map">/navigationGui/map:o</def-param-value>
+   <def-param-value name="options">--server_port 16001</def-param-value>
+   <def-param-value name="speaker">/audioPlayerWrapper/audio:i</def-param-value>
+   <def-param-value name="recorder">/audioRecorder_nws/audio:o</def-param-value>
+
    <module>
       <name>python3</name>
-      <parameters>server.py --map_name /navigationGui/map:o --camera_name /freeFloorViewer/floorEnhanced:o --no_ssl</parameters>
-      <workdir>/home/user1/yarp-web-teleop</workdir>
-      <node>console</node>
+      <parameters>server.py --camera_name $PAR{camera} --map_name $PAR{map} $PAR{options}</parameters>
+      <workdir>$PAR{workdir}</workdir>
+      <node>$PAR{node}</node>
    </module>
-
-
-   <!-- connections -->
-   <connection>
-      <from>/webview/headClick:o</from>
-      <to>/freeFloorViewer/clicked_head:i</to>
-      <protocol>fast_tcp</protocol>
-   </connection>
-
-      <connection>
-      <from>/webview/mapClick:o</from>
-      <to>/navigationGui/yarpviewTarget:i</to>
-      <protocol>fast_tcp</protocol>
-   </connection>
 
    <connection>
       <from>/webview/navClick:o</from>
@@ -30,15 +26,27 @@
    </connection>
 
    <connection>
-        <from>/webview/microphone:o</from>
-        <to>/audioPlayerWrapper/audio:i</to>
-        <protocol>tcp+recv.portmonitor+file.soundfilter_resample+type.dll+channel.0+frequency.16000</protocol>
-    </connection>
+      <from>/webview/headClick:o</from>
+      <to>/freeFloorViewer/clicked_head:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
 
-    <connection>
-        <from>/audioRecorder_nws/audio:o</from>
-        <to>/webAudio:i</to>
-        <protocol>tcp+recv.portmonitor+file.soundfilter_resample+type.dll+channel.0+frequency.16000</protocol>
-    </connection>
+   <connection>
+      <from>/webview/mapClick:o</from>
+      <to>/navigationGui/yarpviewTarget:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <connection>
+      <from>/webview/microphone:o</from>
+      <to>$PAR{speaker}</to>
+      <protocol>tcp+recv.portmonitor+file.soundfilter_resample+type.dll+channel.0+frequency.16000</protocol>
+   </connection>
+
+   <connection>
+      <from>$PAR{recorder}</from>
+      <to>/webAudio:i</to>
+      <protocol>tcp+recv.portmonitor+file.soundfilter_resample+type.dll+channel.0+frequency.16000</protocol>
+   </connection>
 
 </application>

@@ -1,38 +1,32 @@
 <application>
    <name>traefik_for_webgui_teleop</name>
+   <description>Web interface behind a traefik proxy, that takes care of HTTPS</description>
 
-   <!-- modules -->
-
+   <!-- Only the port of the server has to be reachable from outside: the video goes through it.
+        The repeaters bring the images to the node of the server. -->
+   <def-param-value name="workdir">$ENV{WEB_TELEOP_SOURCE_DIR}</def-param-value>
+   <def-param-value name="node">traefik</def-param-value>
+   <def-param-value name="options">--server_port 16001</def-param-value>
 
    <module>
       <name>yarp</name>
       <parameters>repeat /r1</parameters>
-      <node>traefik</node>
-      <environment>YARP_PORTNUMBER_r1=11000</environment>
+      <node>$PAR{node}</node>
    </module>
-
-
 
    <module>
       <name>yarp</name>
       <parameters>repeat /r2</parameters>
-      <node>traefik</node>
-      <environment>YARP_PORTNUMBER_r2=11001</environment>
+      <node>$PAR{node}</node>
    </module>
-
 
    <module>
       <name>python3</name>
-      <parameters>server.py --map_port 20001 --camera_port 20000 --camera_host 88.54.208.58 --map_host 88.54.208.58 --no_ssl</parameters>
-      <workdir>/home/user1/yarp-web-teleop</workdir>
-      <node>traefik</node>
+      <parameters>server.py --camera_name /r1 --map_name /r2 --traefik $PAR{options}</parameters>
+      <workdir>$PAR{workdir}</workdir>
+      <node>$PAR{node}</node>
    </module>
 
-
-
-
-
-   <!-- connections -->
    <connection>
       <from>/freeFloorViewer/floorEnhanced:o</from>
       <to>/r1</to>
@@ -46,20 +40,21 @@
    </connection>
 
    <connection>
-      <from>/webview/headClick:o</from>
-      <to>/freeFloorViewer/clicked_head:i</to>
-      <protocol>fast_tcp</protocol>
-   </connection>
-   
-      <connection>
-      <from>/webview/mapClick:o</from>
-      <to>/navigationGui/yarpviewTarget:i</to>
-      <protocol>fast_tcp</protocol>
-   </connection>
-   
-      <connection>
       <from>/webview/navClick:o</from>
       <to>/freeFloorViewer/clicked_pos:i</to>
       <protocol>fast_tcp</protocol>
    </connection>
+
+   <connection>
+      <from>/webview/headClick:o</from>
+      <to>/freeFloorViewer/clicked_head:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <connection>
+      <from>/webview/mapClick:o</from>
+      <to>/navigationGui/yarpviewTarget:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
 </application>
