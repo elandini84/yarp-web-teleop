@@ -1,18 +1,15 @@
-import os
 from tornado.web import RequestHandler
 
+from python_code.internal_handlers.credential_handlers.CurrentUser import CurrentUser
 
-class IndexHandler(RequestHandler):
 
-    def initialize(self, absPath, audioBufferLen):
-        self._page = os.path.join(absPath, "static", "html", "index.html")
+class IndexHandler(CurrentUser, RequestHandler):
+
+    def initialize(self, audioBufferLen):
         self._audioBufferLen = audioBufferLen
-
-    def get_current_user(self):
-        return self.get_secure_cookie("user")
 
     def get(self):
         if not self.current_user:
             self.redirect("/login")
             return
-        self.render(self._page, user=self.current_user.decode(), audioBufferLen=self._audioBufferLen)
+        self.render("index.html", user=self.current_user, audioBufferLen=self._audioBufferLen)

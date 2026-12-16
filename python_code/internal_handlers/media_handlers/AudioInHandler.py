@@ -3,8 +3,8 @@ import wave
 from datetime import datetime
 
 from python_code.internal_handlers.credential_handlers.AuthenticatedSocket import AuthenticatedSocket
-from python_code.yarpBridge import MIC_RATE
 
+MIC_RATE = 16000    # produced by static/js/downsampling-processor.js
 MAX_FRAME = 64 * 1024
 
 
@@ -28,7 +28,7 @@ class AudioInHandler(AuthenticatedSocket):
             return
         if self._recordPath:
             self._recorded.append(message)
-        self._bridge.send_microphone(message)
+        self._bridge.send_microphone(message, MIC_RATE)
 
     def on_close(self):
         self._saveRecording()

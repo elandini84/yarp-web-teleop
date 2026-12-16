@@ -2,7 +2,6 @@
 import numpy as np
 import yarp
 
-MIC_RATE = 16000    # produced by static/js/downsampling-processor.js
 AUDIO_IN_PORT = "/webAudio:i"
 
 
@@ -27,37 +26,6 @@ class StreamSource(object):
                 host = host or contact.getHost()
                 port = port or contact.getPort()
         return (host, port) if host and port else None
-
-
-class SimulatedBridge(object):
-    """Prints the commands instead of sending them."""
-
-    def send_base(self, left, right, forward):
-        print("Simulated base: left {0} right {1} forward {2}".format(left, right, forward))
-
-    def send_camera(self, points):
-        print("Simulated camera click: {0}".format(points))
-
-    def send_map(self, points):
-        print("Simulated map click: {0}".format(points))
-
-    def send_head(self, points):
-        print("Simulated head click: {0}".format(points))
-
-    def send_microphone(self, data):
-        pass
-
-    def audio_source(self):
-        return None
-
-    def connect_audio(self, source):
-        return False
-
-    def read_audio(self):
-        return []
-
-    def close(self):
-        pass
 
 
 class YarpBridge(object):
@@ -112,11 +80,11 @@ class YarpBridge(object):
 
     # ---- audio ----
 
-    def send_microphone(self, data):
+    def send_microphone(self, data, rate):
         samples = np.frombuffer(data, dtype=np.int16).tolist()
         sound = self._mic.prepare()
         sound.resize(len(samples), 1)
-        sound.setFrequency(MIC_RATE)
+        sound.setFrequency(rate)
         for i, sample in enumerate(samples):
             sound.set(sample, i, 0)
         self._mic.write()

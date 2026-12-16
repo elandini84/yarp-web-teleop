@@ -45,7 +45,7 @@ class YarpBridgeTest(unittest.TestCase):
         port = yarp.BufferedPortSound()
         port.open("/t/speaker:i")
         yarp.Network.connect("/t/mic:o", "/t/speaker:i")
-        self.bridge.send_microphone(np.array([1, -2, 32767, -32768], dtype=np.int16).tobytes())
+        self.bridge.send_microphone(np.array([1, -2, 32767, -32768], dtype=np.int16).tobytes(), 16000)
         sound = self.receive(port)
         self.assertEqual([sound.get(i) for i in range(sound.getSamples())], [1, -2, 32767, -32768])
         self.assertEqual((sound.getChannels(), sound.getFrequency()), (1, 16000))

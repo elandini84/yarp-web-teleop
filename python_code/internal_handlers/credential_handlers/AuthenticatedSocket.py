@@ -1,12 +1,11 @@
 from tornado.web import HTTPError
 from tornado.websocket import WebSocketHandler
 
+from .CurrentUser import CurrentUser
 
-class AuthenticatedSocket(WebSocketHandler):
+
+class AuthenticatedSocket(CurrentUser, WebSocketHandler):
     """A WebSocket that only accepts logged in users."""
-
-    def get_current_user(self):
-        return self.get_secure_cookie("user")
 
     def prepare(self):
         if not self.current_user:
@@ -14,4 +13,4 @@ class AuthenticatedSocket(WebSocketHandler):
 
     @property
     def user(self):
-        return self.current_user.decode()
+        return self.current_user

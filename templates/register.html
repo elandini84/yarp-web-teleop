@@ -17,7 +17,7 @@
         {% if error %}<p class="message error" role="alert">{{error}}</p>{% end %}
         <form action="/register" method="post">
             <label class="field"><span>User name</span><input name="name" type="text" autocomplete="username" required value="{{userName}}" autocapitalize="off" autofocus></label>
-            <label class="field"><span>Password</span><input name="password" type="password" autocomplete="new-password" required></label>
+            <label class="field"><span>Password</span><input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
             <label class="field"><span>Admin key</span><input name="admin_key" type="password" autocomplete="off" required></label>
             <p class="note">Who manages the robot can give you the admin key.</p>
             <button class="button primary">Register</button>
