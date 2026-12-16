@@ -11,13 +11,42 @@ Drive a YARP robot from a web browser, on a computer or a phone. The page shows 
 
 ## Try it without a robot
 
+There are two ways: only the page, or the page with all its YARP connections.
+
+### Only the page
+
 YARP is not needed:
 
 ```bash
 python3 server.py --no_yarp --no_ssl
 ```
 
-Open <http://localhost:16001>. The images are fixed, and the commands are printed in the terminal.
+Open <http://localhost:16001>. The images are fixed, and the commands are printed in the terminal. [Register](#first-user) the first time.
+
+### With a dummy robot
+
+`dummyRobot.py` opens the ports of `freeFloorViewer`, `navigationGUI` and the audio devices, so nothing else is needed. It does not simulate a robot:
+
+- It prints every command it receives, and reports those that the robot would not understand.
+- It sends two grids as the camera and the map, with the last click drawn on them: green for the base, light blue for the head, red for the map.
+- It prints when the voice starts and how long it lasted, and sends a short beep every two seconds as the sound of the robot.
+
+The conda environment contains YARP and everything else:
+
+```bash
+conda env create -f environment.yml
+conda activate yarp-web-teleop
+export WEB_TELEOP_SOURCE_DIR=$PWD
+yarpserver
+```
+
+In another terminal, with the same environment and the same variable, start `yarpmanager`. Open `app/webserver/scripts/webTeleopTest.xml`, run all the modules, refresh the status of the connections and connect them all. Then open <http://localhost:16001>. To see what the dummy robot prints, right click on its module and choose **Attach to stdout**.
+
+It works also without conda, if YARP is installed. Some things to know:
+
+- conda has YARP 4.0.2, not 4.1. It is fine for this test, but do not use this environment with a robot that runs 4.1.
+- The dummy uses the port names of the real robot. It refuses to start if they exist already, but if it starts first the robot would take its place: use a name server of your own.
+- In `yarpmanager-console`, `connect` without a number never connects, because of a bug in YARP. Use `connect 0` to `connect 4`.
 
 ## Run it with a robot
 
@@ -49,6 +78,7 @@ Add `build/share/yarp-web-teleop` to `YARP_DATA_DIRS`, or run `cmake --install b
 | `web_teleop_server` | The server and its connections |
 | `web_teleop_server_DISTRIBUTED` | The same on the node `console1`, without audio |
 | `traefik_for_webgui_teleop` | The server behind a traefik proxy |
+| `web_teleop_test` | The server with the [dummy robot](#with-a-dummy-robot), on this computer |
 | `web_teleop_complete_*` | The server together with the robot or simulator applications |
 
 `web_teleop_server` has these parameters, which another application can set with `<app-param>`:
@@ -140,6 +170,7 @@ The tests use real YARP ports in local mode: no `yarpserver` is needed.
 | File | Content |
 |---|---|
 | `server.py` | Options and startup |
+| `dummyRobot.py` | Stands in for the robot, to test the interface |
 | `python_code/control.py` | Who drives, which commands are valid, when to stop |
 | `python_code/yarpBridge.py` | Everything that talks to YARP, except the video |
 | `python_code/videoRelay.py` | From a YARP image port to the browsers |
