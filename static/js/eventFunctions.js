@@ -5,13 +5,10 @@ let pressed = false;
 let resized = false;
 let righty = false;
 let velMsgTimeRes = 100;
-let ws = new WebSocket(wsType+window.location.host+"/ws");
-let wsb = new WebSocket(wsType+window.location.host+"/wsb");
-let fastLeftOn = false;
-let leftOn = false;
-let forwardOn = false;
-let rightOn = false;
-let fastRightOn = false;
+let control = null;
+let driving = false;
+let driveTimer = null;
+let driveSource = null;
 const LEFT_BTN = 0;
 const RIGHT_BTN = 2;
 const ROBOT = "camera_img";
@@ -36,12 +33,7 @@ function updateMousePos(isRobot,btnPressed) {
         return;
     }
 
-    var msg = {"x":positionX,
-               "y":positionY,
-               "button":btnPressed,
-               "is_robot":isRobot};
-    ws.send(JSON.stringify(msg));
-    console.log("UpdateMousePos; pressed: "+pressed+" drag: "+drag);
+    sendPointer(isRobot, btnPressed, {"x":positionX, "y":positionY});
 }
 
 function manageDrag(e,elem) {
@@ -61,13 +53,8 @@ function manageDrag(e,elem) {
     }
     else
     {
-        var msg = {"x-start":positionX,
-                   "y-start":positionY,
-                   "x-end":cursors.x,
-                   "y-end":cursors.y,
-                   "is_robot":elem.prop("id")===ROBOT,
-                   "button": e.button};
-        ws.send(JSON.stringify(msg));
+        sendPointer(elem.prop("id")===ROBOT, e.button,
+                    {"x":positionX, "y":positionY, "x_end":cursors.x, "y_end":cursors.y});
     }
 }
 
@@ -97,7 +84,10 @@ function simpleDown(e,elem) {
 function init() {
 
     resizeMap(false);
-    document.getElementById("mainBody").addEventListener("keydown",(e)=>keyNavigation(e));
+    $(".stream-img").on("load", () => resizeMap(false));
+    updateStreams();
+    connectControl();
+    initDriving();
     var camera = $("#camera_img");
     var map = $("#map_img");
     camera.on("dragstart",function() { return false; });
@@ -107,144 +97,157 @@ function init() {
 
     camera.mousedown((e) => simpleDown(e,camera));
     camera.mousemove((e) => manageDragging(e, true));
-    camera.mouseup((e) => drag ? manageDrag(e,camera) : updateMousePos(true,e.button));
+    camera.mouseup((e) => pointerUp(e,camera,true));
 
     map.mousedown((e) => simpleDown(e,map));
     map.mousemove((e) => manageDragging(e, false));
-    map.mouseup((e) => drag ? manageDrag(e,map) : updateMousePos(false,e.button));
+    map.mouseup((e) => pointerUp(e,map,false));
+    // Released outside the images: forget the click
+    $(document).mouseup(() => { pressed = false; drag = false; });
 }
 
-function sendVelocityData(velLeft,velRight,velForward=0.0){
-    var msg = {"vel-right":velRight,
-        "vel-left":velLeft,
-        "vel-forward":velForward};
-    wsb.send(JSON.stringify(msg));
-}
-
-function keyNavigation(e) {
-    var charCode = (typeof e.which == "number") ? e.which : e.keyCode;
-    if (charCode > 0) {
-        console.log("Typed character: " + String.fromCharCode(charCode));
-        if (String.fromCharCode(charCode) === "A"){
-            sendVelocityData(100,0);
-        }
-        else if (String.fromCharCode(charCode) === "D"){
-            sendVelocityData(0,100);
-        }
-        else if (String.fromCharCode(charCode) === "Q"){
-            sendVelocityData(50,0);
-        }
-        else if (String.fromCharCode(charCode) === "E"){
-            sendVelocityData(0,50);
-        }
-        else if (String.fromCharCode(charCode) === "W"){
-            sendVelocityData(0,0, 50);
-        }
+function pointerUp(e,elem,isRobot) {
+    if (!pressed) {
+        return;
+    }
+    if (drag) {
+        manageDrag(e,elem);
+    }
+    else {
+        updateMousePos(isRobot,e.button);
     }
 }
 
-function pressedFastLeft(){
-    //window.alert("Sent fast left");
-    fastLeftOn = true;
-    fastLeftLoop();
+function sendPointer(isRobot,btnPressed,points) {
+    if (btnPressed !== LEFT_BTN && !(isRobot && btnPressed === RIGHT_BTN)) {
+        return;
+    }
+    sendControl(Object.assign({"type": "pointer",
+                               "target": isRobot ? "camera" : "map",
+                               "button": btnPressed === RIGHT_BTN ? "right" : "left"}, points));
 }
 
-function fastLeftLoop(){
-    setTimeout(function() {
-        console.log('fast left');
-        sendVelocityData(100,0);
-        if (fastLeftOn) {
-            fastLeftLoop();
+/* VIDEO STREAMS */
+
+function updateStreams() {
+    fetch("/streams").then((r) => r.ok ? r.json() : {}).catch(() => ({})).then((urls) => {
+        let missing = false;
+        for (const [name, id] of [["camera", ROBOT], ["map", MAP]]) {
+            const img = document.getElementById(id);
+            if (urls[name] && img.getAttribute("src") !== urls[name]) {
+                img.src = urls[name];
+            }
+            missing = missing || !urls[name];
         }
-    }, velMsgTimeRes);
-}
-
-function releasedAll(){
-    fastLeftOn = false;
-    leftOn = false;
-    rightOn = false;
-    fastRightOn = false;
-    forwardOn = false;
-}
-
-function pressedForward(){
-    //window.alert("Sent fast left");
-    forwardOn = true;
-    forwardLoop();
-}
-
-function forwardLoop(){
-    setTimeout(function() {
-        console.log('forward');
-        sendVelocityData(0,0, 100);
-        if (forwardOn) {
-            forwardLoop();
+        if (missing) {
+            setTimeout(updateStreams, 3000);
         }
-    }, velMsgTimeRes);
+    });
 }
 
-function releasedForward(){
-    forwardOn = false;
-}
+/* CONTROL CONNECTION */
 
-function pressedLeft(){
-    //window.alert("Sent fast left");
-    leftOn = true;
-    leftLoop();
-}
-
-function leftLoop(){
-    setTimeout(function() {
-        console.log('left');
-        sendVelocityData(50,0);
-        if (leftOn) {
-            leftLoop();
+function connectControl() {
+    control = new WebSocket(wsType+window.location.host+"/control");
+    control.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "state") {
+            showDriver(msg.driving, msg.driver);
         }
-    }, velMsgTimeRes);
-}
-
-function releasedLeft(){
-    leftOn = false;
-}
-
-function pressedRight(){
-    //window.alert("Sent fast left");
-    rightOn = true;
-    rightLoop();
-}
-
-function rightLoop(){
-    setTimeout(function() {
-        console.log('right');
-        sendVelocityData(0,50);
-        if (rightOn) {
-            rightLoop();
+        else {
+            document.getElementById("driverStatus").textContent = msg.message;
         }
-    }, velMsgTimeRes);
+    };
+    control.onclose = () => {
+        showDriver(false, null);
+        document.getElementById("driverStatus").textContent = "Connection lost. Reconnecting...";
+        document.getElementById("takeControlBtn").hidden = true;
+        setTimeout(connectControl, 2000);
+    };
 }
 
-function releasedRight(){
-    rightOn = false;
+function sendControl(msg) {
+    if (control && control.readyState === WebSocket.OPEN) {
+        control.send(JSON.stringify(msg));
+    }
 }
 
-function pressedFastRight(){
-    //window.alert("Sent fast left");
-    fastRightOn = true;
-    fastRightLoop()
+function showDriver(isDriving,driver) {
+    driving = isDriving;
+    if (!driving) {
+        stopDriving();
+    }
+    document.getElementById("driverStatus").textContent =
+        driving ? "You are driving" : (driver ? driver + " is driving" : "Nobody is driving");
+    document.getElementById("takeControlBtn").hidden = driving;
 }
 
-function fastRightLoop(){
-    setTimeout(function() {
-        console.log('fast right');
-        sendVelocityData(0,100);
-        if (fastRightOn) {
-            fastRightLoop();
+/* DRIVING: the command is repeated while the button or the key is held. The server stops
+   the robot if the commands stop arriving. */
+
+const KEYS = {"a": [100,0,0], "q": [50,0,0], "w": [0,0,50], "e": [0,50,0], "d": [0,100,0]};
+
+function startDriving(source,velocity) {
+    stopDriving();
+    if (!driving) {
+        return;
+    }
+    const send = () => sendControl({"type": "drive",
+                                    "left": velocity[0],
+                                    "right": velocity[1],
+                                    "forward": velocity[2]});
+    driveSource = source;
+    send();
+    driveTimer = setInterval(send, velMsgTimeRes);
+}
+
+function stopDriving(source) {
+    if (driveTimer === null || (source !== undefined && source !== driveSource)) {
+        return;
+    }
+    clearInterval(driveTimer);
+    driveTimer = null;
+    driveSource = null;
+    sendControl({"type": "drive", "left": 0, "right": 0, "forward": 0});
+}
+
+function emergencyStop() {
+    stopDriving();
+    sendControl({"type": "stop"});
+}
+
+function initDriving() {
+    for (const btn of document.querySelectorAll("[data-drive]")) {
+        const velocity = btn.dataset.drive.split(",").map(Number);
+        btn.addEventListener("pointerdown", (e) => {
+            if (e.button !== 0) {
+                return;
+            }
+            // The release arrives here even if it happens outside the button
+            btn.setPointerCapture(e.pointerId);
+            startDriving(btn.id, velocity);
+        });
+        for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+            btn.addEventListener(name, () => stopDriving(btn.id));
         }
-    }, velMsgTimeRes)
-}
+        btn.addEventListener("contextmenu", (e) => e.preventDefault());
+    }
 
-function releasedFastRight(){
-    fastRightOn = false;
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+            emergencyStop();
+            return;
+        }
+        const key = e.key.toLowerCase();
+        if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || !(key in KEYS)
+            || e.target.closest("input, textarea, select")) {
+            return;
+        }
+        startDriving(key, KEYS[key]);
+    });
+    document.addEventListener("keyup", (e) => stopDriving(e.key.toLowerCase()));
+    window.addEventListener("blur", () => stopDriving());
+    document.addEventListener("visibilitychange", () => stopDriving());
 }
 
 function manageDragging(e,isRobot){

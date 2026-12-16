@@ -1,71 +1,70 @@
 import json
-from typing import Dict
-from tornado.concurrent import Future
-from tornado.websocket import WebSocketHandler
-from tornado.ioloop import PeriodicCallback
-import numpy as np
-import yarp
-from sys import byteorder
-from random import randint
-from yarp import Sound
-from numpy import int16, frombuffer
-from datetime import datetime
+from tornado.ioloop import IOLoop
+from tornado.websocket import WebSocketClosedError
 
-class AudioOutHandler(WebSocketHandler):
-    def initialize(self, network, audioPort):
-        print(audioPort)
-        self.callback = PeriodicCallback(self.periodic_call, 1000)
-
-        self.sound = yarp.Sound()
-    
-    
-        self.portIn = yarp.BufferedPortSound()
-        self.portIn.open('/webAudio:i')
-        self.network = network
-        self.audioPort = audioPort
-        self.connect_to_port()
+from python_code.internal_handlers.credential_handlers.AuthenticatedSocket import AuthenticatedSocket
 
 
-    def connect_to_port(self):
-        if self.audioPort is None or len(self.audioPort) == 0:
-            self.connected = False
-            print("No valid audio port provided")
-        else:
-            print("Connecting: {0} with /webAudio:i".format(self.audioPort))
-            self.network.connect(self.audioPort, '/webAudio:i')
-            self.connected = True
+class AudioBroadcaster(object):
+    """Sends the robot audio to all the listeners, reading it from one shared port."""
+
+    def __init__(self, bridge):
+        self._bridge = bridge
+        self._listeners = set()
+
+    def add(self, listener):
+        self._listeners.add(listener)
+
+    def remove(self, listener):
+        self._listeners.discard(listener)
+
+    def poll(self):
+        # Always read, otherwise the sounds pile up while nobody is listening
+        for sound in self._bridge.read_audio():
+            for listener in list(self._listeners):
+                listener.sendSound(*sound)
 
 
-    def periodic_call(self):
-        self.sound = self.portIn.read()
-        audioBuffer = np.array([self.sound.get(i) for i in range(self.sound.getSamples())]).astype(np.int16)
+class AudioOutHandler(AuthenticatedSocket):
+    """From the robot to the browser."""
 
-        self.write_message(audioBuffer.tobytes(), binary=True)
+    def initialize(self, hub, bridge, broadcaster):
+        self._hub = hub
+        self._bridge = bridge
+        self._broadcaster = broadcaster
+        self._format = None
 
+    async def on_message(self, message):
+        try:
+            args = json.loads(message)
+            play, source = bool(args["play"]), args.get("audioPort")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return
+        if not play:
+            self._broadcaster.remove(self)
+            return
 
-    def play(self, audioPort):
-        # Connect to new audio port if it has changed
-        if audioPort != self.audioPort:
-            if self.connected:
-                self.network.disconnect(self.audioPort, '/webAudio:i')
-            self.audioPort = audioPort
-            self.connect_to_port()
+        # The source is shared, so only who drives can change it
+        current = self._bridge.audio_source()
+        if not isinstance(source, str) or not source.startswith("/"):
+            source = current
+        if current and source != current and not self._hub.isDriverUser(self.user):
+            source = current
+        self._format = None
+        self._broadcaster.add(self)
+        if source and not await IOLoop.current().run_in_executor(None, self._bridge.connect_audio, source):
+            print("Cannot connect to the audio port {0}".format(source))
 
-        self.sound = self.portIn.read()
-        audioContextConfig = {"numSamples": self.sound.getSamples(), "numChannels": self.sound.getChannels(), "frequency": self.sound.getFrequency()}
-        self.write_message(json.dumps(audioContextConfig))
+    def on_close(self):
+        self._broadcaster.remove(self)
 
-        self.callback.callback_time = (self.sound.getSamples() / self.sound.getFrequency()) * 1000
-        self.callback.start() # start streaming
-        
-
-    def on_message(self, message):
-        if not self.connected:
-            pass
-
-        args = json.loads(message)
-        
-        if args["play"]:
-            self.play(args["audioPort"])
-        else:
-            self.callback.stop()
+    def sendSound(self, samples, channels, frequency, data):
+        try:
+            if self._format != (samples, channels, frequency):
+                self._format = (samples, channels, frequency)
+                self.write_message(json.dumps({"numSamples": samples,
+                                               "numChannels": channels,
+                                               "frequency": frequency}))
+            self.write_message(data, binary=True)
+        except WebSocketClosedError:
+            self._broadcaster.remove(self)

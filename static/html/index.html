@@ -51,7 +51,7 @@
                                 <span class="visuallyhidden">Take a snapshot</span>
                             </button> -->
                         </div>
-                        <img id="camera_img" class="stream-img" src="{{porta1}}">
+                        <img id="camera_img" class="stream-img" alt="Waiting for the camera stream">
                     </div>
                 </div>
                 <div id="map-gridI">
@@ -64,7 +64,7 @@
                                 <span class="visuallyhidden">Take a snapshot</span>
                             </button> -->
                         </div>
-                        <img id="map_img" class="stream-img" src="{{porta2}}">
+                        <img id="map_img" class="stream-img" alt="Waiting for the navigation map">
                     </div>
                 </div>
                 <div id="user-controls-gridI">
@@ -95,19 +95,19 @@
                         </div>
                         <div id="rotate_card">
                             <div id="rotate_before" class="mdl-layout-spacer user-spacer"></div>
-                            <button id="leftFastBtn"  class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn" onmousedown="pressedFastLeft()" onmouseup="releasedAll()">
+                            <button id="leftFastBtn"  class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn" data-drive="100,0,0">
                                 <i class="material-icons">keyboard_double_arrow_left</i>
                             </button>
-                            <button id="leftBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  onmousedown="pressedLeft()" onmouseup="releasedAll()">
+                            <button id="leftBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  data-drive="50,0,0">
                                 <i class="material-icons">chevron_left</i>
                             </button>
-                            <button id="forwardBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  onmousedown="pressedForward()" onmouseup="releasedAll()">
+                            <button id="forwardBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  data-drive="0,0,100">
                                 <i class="material-icons">expand_less</i>
                             </button>
-                            <button id="rightBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  onmousedown="pressedRight()" onmouseup="releasedAll()">
+                            <button id="rightBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  data-drive="0,50,0">
                                 <i class="material-icons">chevron_right</i>
                             </button>
-                            <button id="rightFastBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  onmousedown="pressedFastRight()" onmouseup="releasedAll()">
+                            <button id="rightFastBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  data-drive="0,100,0">
                                 <i class="material-icons">keyboard_double_arrow_right</i>
                             </button>
                             <div id="rotate_after" class="mdl-layout-spacer user-spacer"></div>
@@ -144,6 +144,12 @@
                     </div>
                 </div>
             </div>
+        </div>
+
+        <div id="driverBar">
+            <span id="driverStatus" class="common-text" role="status">Connecting...</span>
+            <button id="takeControlBtn" type="button" onclick="sendControl({type: 'take_control'})" hidden>Take control</button>
+            <button id="stopBtn" type="button" title="Stop the robot (Esc)" onclick="emergencyStop()">STOP</button>
         </div>
 
         <script>

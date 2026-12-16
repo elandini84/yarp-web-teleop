@@ -34,6 +34,11 @@ class SkelServer(object):
         IOLoop.instance().start()
 
 
+    def stopFromSignal(self):
+
+        IOLoop.instance().add_callback_from_signal(self.stop)
+
+
     def stop(self):
 
         IOLoop.instance().stop()

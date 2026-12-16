@@ -1,56 +1,45 @@
-import io
-from tornado.websocket import WebSocketHandler
+import os
 import wave
-import json
-from sys import byteorder
-from random import randint
-from yarp import Sound
-from numpy import int16, frombuffer
 from datetime import datetime
 
-class AudioInHandler(WebSocketHandler):
+from python_code.internal_handlers.credential_handlers.AuthenticatedSocket import AuthenticatedSocket
+from python_code.yarpBridge import MIC_RATE
 
-    def initialize(self,soundPort):
-        self._sampleRate = 1
-        self._data = b''
-        self._soundPort = soundPort
-        self._sentData = 0
+MAX_FRAME = 64 * 1024
 
-    def on_message(self,message):
-        if type(message) == str:
-            options = json.loads(message)
-            if "sampleRate" in options.keys():
-                self._sampleRate = int(options["sampleRate"]/3)
-                self._data = b''
-                self._sampleWidth = 2
-            else:
-                if options["goOn"]:
-                    now_ = datetime.now()
-                    timeStamp = "{0}_{1}_{2}".format(now_.hour,now_.minute,now_.second)
-                    waveToFile = wave.open('sound_{0}.wav'.format(timeStamp),'wb')
-                    waveToFile.setnchannels(1)
-                    waveToFile.setframerate(self._sampleRate)
-                    waveToFile.setsampwidth(self._sampleWidth)
-                    waveToFile.writeframes(self._data)
-                    waveToFile.close()
 
-                    print("Data saved: {0}\nData send: {1}".format(waveToFile.getnframes(),self._sentData))
+class AudioInHandler(AuthenticatedSocket):
+    """From the browser microphone to the robot. Only who drives can speak."""
 
-                    self._data = b''
-        else:
-            self._data += message
-            if self._soundPort is not None:
-                tempSound = self._soundPort.prepare()
-                tempSound.resize(int(len(message)/self._sampleWidth),1)
-                tempSound.setFrequency(self._sampleRate)
-                for i in range(int(len(message)/self._sampleWidth)):
-                    ind = i+i*(self._sampleWidth-1)
-                    b = int(frombuffer(message[ind:(ind+self._sampleWidth)],int16)[0])
-                    try:
-                        tempSound.set(b,i,0)
-                    except Exception as e:
-                        print("{0}-{1} = {2} ({3} - {4})".format(ind,ind+self._sampleWidth,b,type(b),byteorder))
-                        print("{0} - {1}".format(type(message[i]), message[ind:(ind+self._sampleWidth)]))
-                        print(e)
-                self._soundPort.write()
-                self._sentData += int(len(message)/self._sampleWidth)
+    def initialize(self, hub, bridge, recordPath=None):
+        self._hub = hub
+        self._bridge = bridge
+        self._recordPath = recordPath
+        self._recorded = []
+
+    def on_message(self, message):
+        if isinstance(message, str):
+            # The page sends a text message when the user stops talking
+            self._saveRecording()
+            return
+        if not message or len(message) % 2 or len(message) > MAX_FRAME:
+            return
+        if not self._hub.isDriverUser(self.user):
+            return
+        if self._recordPath:
+            self._recorded.append(message)
+        self._bridge.send_microphone(message)
+
+    def on_close(self):
+        self._saveRecording()
+
+    def _saveRecording(self):
+        if not self._recorded:
+            return
+        name = datetime.now().strftime("sound_%Y%m%d_%H%M%S_%f.wav")
+        with wave.open(os.path.join(self._recordPath, name), "wb") as output:
+            output.setnchannels(1)
+            output.setsampwidth(2)
+            output.setframerate(MIC_RATE)
+            output.writeframes(b"".join(self._recorded))
+        self._recorded = []

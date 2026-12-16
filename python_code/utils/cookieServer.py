@@ -17,8 +17,12 @@ class CookieServer(SkelServer):
             self.tornadoApp = Application(self.handlers,
                                           cookie_secret=self.cookieSecret,
                                           key_version=self.keyVersion,
-                                          autoreload=self.autoReload)
+                                          autoreload=self.autoReload,
+                                          websocket_ping_interval=5,
+                                          websocket_ping_timeout=10)
         else:
             self.tornadoApp = Application(self.handlers,
                                           cookie_secret=self.cookieSecret,
-                                          autoreload=self.autoReload)
+                                          autoreload=self.autoReload,
+                                          websocket_ping_interval=5,
+                                          websocket_ping_timeout=10)
