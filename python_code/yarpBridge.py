@@ -92,14 +92,33 @@ class YarpBridge(object):
     def audio_source(self):
         return self._audioSource or self._initialAudioSource
 
+    @staticmethod
+    def _audioInputs():
+        """The ports connected to AUDIO_IN_PORT. yarp.Network.isConnected() is not enough,
+        because it finds only the connections that use the tcp carrier."""
+        style = yarp.ContactStyle()
+        style.admin = True
+        style.quiet = True
+        style.timeout = 2.0
+        for command in ("listConnectionsIn", "[list] [in]"):    # YARP 4.1, YARP 4.0
+            request, reply = yarp.Bottle(), yarp.Bottle()
+            request.fromString(command)
+            if not yarp.Network.write(yarp.Contact(AUDIO_IN_PORT), request, reply, style):
+                continue
+            answer = reply.get(1).asList() if reply.get(1).isList() else reply
+            names = [answer.get(i).toString() for i in range(answer.size())]
+            names = [name for name in names if name.startswith("/")]    # without this same request
+            if names:
+                return names
+        return []
+
     def connect_audio(self, source):
         """Listen to the port `source`. May block."""
         if self._audioSource and self._audioSource != source:
             yarp.Network.disconnect(self._audioSource, AUDIO_IN_PORT)
             self._audioSource = None
         # Keep a connection made by yarpmanager: it may use a resampling carrier
-        if (yarp.Network.isConnected(source, AUDIO_IN_PORT)
-                or yarp.Network.connect(source, AUDIO_IN_PORT)):
+        if source in self._audioInputs() or yarp.Network.connect(source, AUDIO_IN_PORT):
             self._audioSource = source
             return True
         return False

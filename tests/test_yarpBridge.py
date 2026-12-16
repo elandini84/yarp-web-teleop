@@ -74,6 +74,27 @@ class YarpBridgeTest(unittest.TestCase):
         self.assertEqual(np.frombuffer(data, np.int16).tolist(), [-1, 0, 1, 9, 10, 11])
         port.close()
 
+    def test_keeps_the_audio_connection_of_the_manager(self):
+        """Replacing it would lose the resampling carrier."""
+        port = yarp.BufferedPortSound()
+        port.open("/t/resampled:o")
+        tcp = yarp.ContactStyle()
+        fast = yarp.ContactStyle()
+        fast.carrier = "fast_tcp"
+        self.assertTrue(yarp.Network.connect("/t/resampled:o", AUDIO_IN_PORT, "fast_tcp"))
+        self.assertTrue(self.bridge.connect_audio("/t/resampled:o"))
+        self.assertTrue(yarp.Network.isConnected("/t/resampled:o", AUDIO_IN_PORT, fast))
+        self.assertFalse(yarp.Network.isConnected("/t/resampled:o", AUDIO_IN_PORT, tcp))
+        # Changing the source removes it
+        other = yarp.BufferedPortSound()
+        other.open("/t/other:o")
+        self.assertTrue(self.bridge.connect_audio("/t/other:o"))
+        self.assertIn("/t/other:o", self.bridge._audioInputs())
+        self.assertNotIn("/t/resampled:o", self.bridge._audioInputs())
+        self.assertFalse(self.bridge.connect_audio("/t/missing:o"))
+        other.close()
+        port.close()
+
     def test_streams(self):
         self.assertIsNone(StreamSource("/t/missing").resolve())
         contact = yarp.Network.queryName(AUDIO_IN_PORT)
