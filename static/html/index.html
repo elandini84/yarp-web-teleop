@@ -1,163 +1,132 @@
 <!doctype html>
-
 <html lang="en">
-    <head>
-        <meta charset="utf-8">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>YARP teleoperation</title>
+    <meta name="description" content="Drive a YARP robot from the browser">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/images/favicon/favicon-32x32.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/images/favicon/apple-touch-icon.png">
+    <link rel="manifest" href="/static/images/favicon/site.webmanifest">
+    <script src="/static/js/app/theme.js"></script>
+    <link rel="stylesheet" href="/static/css/base.css">
+    <link rel="stylesheet" href="/static/css/teleop.css">
+</head>
+<body class="teleop">
+    <svg hidden>
+        <symbol id="i-left" viewBox="0 0 24 24"><path d="M9 4 4 9l5 5M4 9h9a6 6 0 0 1 6 6v5"/></symbol>
+        <symbol id="i-right" viewBox="0 0 24 24"><path d="m15 4 5 5-5 5M20 9h-9a6 6 0 0 0-6 6v5"/></symbol>
+        <symbol id="i-forward" viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+        <symbol id="i-listen" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4ZM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></symbol>
+        <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></symbol>
+        <symbol id="i-help" viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 17.5v.1"/><circle cx="12" cy="12" r="9"/></symbol>
+    </svg>
 
-        <title>YARP REMOTE SURVEILLANCE</title>
-        <meta name="description" content="A YARP + Web based remote surveillance tool">
-        <meta name="author" content="Ettore Landini">
+    <header class="topbar">
+        <h1>Teleoperation</h1>
+        <p class="driver" role="status"><span class="dot" id="driverDot"></span><span id="driverStatus">Connecting…</span></p>
+        <button type="button" class="button small" id="takeControl" hidden>Take control</button>
+        <button type="button" class="button small" id="releaseControl" hidden>Release control</button>
+        <span class="spacer"></span>
+        <button type="button" class="button small" id="openHelp" aria-label="Help and settings"><svg class="icon"><use href="#i-help"/></svg><span class="wide">Help and settings</span></button>
+        <form action="/logout" method="post"><button class="button small" title="Logged in as {{user}}">Log out<span class="wide">&nbsp;{{user}}</span></button></form>
+    </header>
 
-        <!--<link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons">-->
-        <link rel="stylesheet" href="../static/css/mdl/material.min.css">
-        <link rel="stylesheet" href="../static/css/layout.style.css">
-        <link rel="stylesheet" href="../static/css/common.style.css">
-        <script src="../static/js/mdl/material.min.js"></script>
-        <script src="../static/js/jquery-3.6.0.min.js"></script>
+    <main class="views" id="views">
+        <div class="views-grid">
+            <section class="view" data-view="camera" aria-label="Camera">
+                <canvas width="640" height="480"></canvas>
+                <svg class="marks" aria-hidden="true"></svg>
+                <p class="view-state"></p>
+                <div class="view-bar">
+                    <h2>Camera <span class="live"></span></h2>
+                    <fieldset class="segmented" id="cameraMode">
+                        <legend class="hidden">What the camera image controls</legend>
+                        <label><input type="radio" name="cameraMode" value="left" checked><span>Move robot</span></label>
+                        <label><input type="radio" name="cameraMode" value="right"><span>Move head</span></label>
+                    </fieldset>
+                    <button type="button" class="button small swap" aria-label="Enlarge the camera"><svg class="icon"><use href="#i-swap"/></svg></button>
+                </div>
+            </section>
+            <section class="view" data-view="map" aria-label="Map">
+                <canvas width="480" height="480"></canvas>
+                <svg class="marks" aria-hidden="true"></svg>
+                <p class="view-state"></p>
+                <div class="view-bar">
+                    <h2>Map <span class="live"></span></h2>
+                    <button type="button" class="button small swap" aria-label="Enlarge the map"><svg class="icon"><use href="#i-swap"/></svg></button>
+                </div>
+            </section>
+        </div>
+    </main>
 
-        <link rel="apple-touch-icon" sizes="180x180" href="../static/images/favicon/apple-touch-icon.png">
-        <link rel="icon" type="image/png" sizes="32x32" href="../static/images/favicon/favicon-32x32.png">
-        <link rel="icon" type="image/png" sizes="16x16" href="../static/images/favicon/favicon-16x16.png">
-        <link rel="manifest" href="../static/images/favicon/site.webmanifest">
-        <link rel="mask-icon" href="../static/images/favicon/safari-pinned-tab.svg" color="#5bbad5">
-        <meta name="msapplication-TileColor" content="#da532c">
-        <meta name="theme-color" content="#ffffff">
-    </head>
+    <section class="dock" aria-label="Robot controls">
+        <div class="drive">
+            <button type="button" class="button pad" data-drive="left" aria-label="Turn left" title="Turn left (A)"><svg class="icon"><use href="#i-left"/></svg></button>
+            <button type="button" class="button pad" data-drive="forward" aria-label="Go forward" title="Go forward (W)"><svg class="icon"><use href="#i-forward"/></svg></button>
+            <button type="button" class="button pad" data-drive="right" aria-label="Turn right" title="Turn right (D)"><svg class="icon"><use href="#i-right"/></svg></button>
+            <label class="speed"><span>Speed <output id="speedValue">50%</output></span>
+                <input type="range" id="speed" min="10" max="100" step="10" value="50"></label>
+        </div>
+        <button type="button" class="stop" id="stop" title="Stop the robot (Esc)">STOP</button>
+        <div class="audio">
+            <button type="button" class="button audio-button" id="talk"><svg class="icon"><use href="#i-mic"/></svg><span id="talkLabel">Turn on microphone</span></button>
+            <button type="button" class="button audio-button" id="listen" aria-pressed="false"><svg class="icon"><use href="#i-listen"/></svg><span id="listenLabel">Listen</span></button>
+        </div>
+    </section>
 
-    <body id="mainBody" onload="init()" onresize="windowResized()">
-        <div class="mdl-layout mdl-js-layout container" id="main-container">
-            <header id="main_header" class="mdl-layout__header">
-                <div class="mdl-layout__header-row teleop-header">
-                    <span class="mdl-layout-title titles common-text teleop-header-text bold-text">YARP REMOTE SURVEILLANCE</span>
-                </div>
-            </header>
-            <div class="mdl-layout__drawer teleop-menu">
-                <span class="mdl-layout-title common-text">App menu</span>
-                <nav class="mdl-navigation">
-                    <a class="mdl-navigation__link common-text menu-text" href="#">Main page</a>
-                    <a class="mdl-navigation__link common-text menu-text" href="/logout">Log out</a>
-                    <a class="mdl-navigation__link common-text menu-text" href="/register">Register</a>
-                </nav>
-            </div>
-            <div id="mainGrid" class="webview-gridL">
-                <div id="main-spacer" class="mdl-card"></div>
-                <div id="camera-gridI">
-                    <div id="camera_card" class="mdl-card teleop-camera-header mdl-shadow--2dp through mdl-shadow--8dp img-card">
-                        <div id="camera_card_title" class="mdl-card__title  teleop-camera-header-text">
-                            <span class="mdl-layout-title midtitles common-text bold-text">Camera stream</span>
-                            <!-- <div class="mdl-layout-spacer"></div>
-                            <button id="camera-snapbtn" class="mdl-button mdl-js-button mdl-js-ripple-effect mdl-button--icon" onclick="save2();">
-                                <i class="material-icons" role="presentation">camera_alt</i>
-                                <span class="visuallyhidden">Take a snapshot</span>
-                            </button> -->
-                        </div>
-                        <img id="camera_img" class="stream-img" alt="Waiting for the camera stream">
-                    </div>
-                </div>
-                <div id="map-gridI">
-                    <div id="map_card" class="mdl-card teleop-map-header mdl-shadow--2dp through mdl-shadow--8dp img-card mdl-typography--text-left">
-                        <div id="map_card_title" class="mdl-card__title  teleop-map-header-text">
-                            <span class="mdl-layout-title midtitles common-text bold-text">Navigation map</span>
-                            <!-- <div class="mdl-layout-spacer"></div>
-                            <button id="map-snapbtn" class="mdl-button mdl-js-button mdl-js-ripple-effect mdl-button--icon">
-                                <i class="material-icons" role="presentation">camera_alt</i>
-                                <span class="visuallyhidden">Take a snapshot</span>
-                            </button> -->
-                        </div>
-                        <img id="map_img" class="stream-img" alt="Waiting for the navigation map">
-                    </div>
-                </div>
-                <div id="user-controls-gridI">
-                    <div id="user-controls-gridLO" class="mdl-card info-card mdl-shadow--2dp through mdl-shadow--8dp">
-                        <div id="user_after" class="mdl-layout-spacer user-spacer"></div>
-                        <div id="user_before" class="mdl-layout-spacer user-spacer"></div>
-                        <button id="audioBtn" class="mdl-button mdl-js-button mdl-button--raised mdl-js-ripple-effect" onclick="clickedAudio()">
-                            AUDIO CONTROL
-                        </button>
-                        <button id="rotateBtn" class="mdl-button mdl-js-button mdl-button--raised mdl-js-ripple-effect" onclick="clickedRotate()">
-                            TURN THE ROBOT
-                        </button>
-                        <button id="instructionBtn" class="mdl-button mdl-js-button mdl-button--raised mdl-js-ripple-effect" onclick="clickedInstruction()">
-                            INSTRUCTIONS
-                        </button>
-                        <div id="audio_card">
-                            <div id="audio_before" class="mdl-layout-spacer user-spacer"></div>
-                            <button id="speakBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn speak-toggle" onclick="togglePTT()">
-                                <i class="material-icons">mic</i>
-                            </button>
-                            <div class="listen-container">
-                                <button id="listenBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn" onclick="toggleAudio()">
-                                    <i class="material-icons">hearing</i>
-                                </button>
-                                <input type="text" id="audioListenBox" value="/audioRecorder_nws/audio:o">
-                            </div>
-                            <div id="audio_after" class="mdl-layout-spacer user-spacer"></div>
-                        </div>
-                        <div id="rotate_card">
-                            <div id="rotate_before" class="mdl-layout-spacer user-spacer"></div>
-                            <button id="leftFastBtn"  class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn" data-drive="100,0,0">
-                                <i class="material-icons">keyboard_double_arrow_left</i>
-                            </button>
-                            <button id="leftBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  data-drive="50,0,0">
-                                <i class="material-icons">chevron_left</i>
-                            </button>
-                            <button id="forwardBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  data-drive="0,0,100">
-                                <i class="material-icons">expand_less</i>
-                            </button>
-                            <button id="rightBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  data-drive="0,50,0">
-                                <i class="material-icons">chevron_right</i>
-                            </button>
-                            <button id="rightFastBtn" class="mdl-button mdl-js-button mdl-button--fab mdl-js-ripple-effect round-btn"  data-drive="0,100,0">
-                                <i class="material-icons">keyboard_double_arrow_right</i>
-                            </button>
-                            <div id="rotate_after" class="mdl-layout-spacer user-spacer"></div>
-                        </div>
-                        <div id="instructionCard">
-                            <ul id="legendList">
-                                <li class="bold-text common-text legend-text">Generic</li>
-                                <li>
-                                    <ul>
-                                        <li class="common-text legend-text">Floor covered in green dots: the robot can reach that area</li>
-                                        <li class="common-text legend-text">When the reachable area turns red it means that the robot is navigating</li>
-                                        <li class="common-text legend-text">When the area turns green again it means that the navigation has ended</li>
-                                        <li class="common-text legend-text">The only areas on the map available for navigation are the white colored ones</li>
-                                    </ul>
-                                </li>
-                                <li class="bold-text common-text legend-text">Mouse left button - Navigation</li>
-                                <li>
-                                    <ul>
-                                        <li class="common-text legend-text">Click on a point of the reachable area: The robot will navigate towards that point</li>
-                                        <li class="common-text legend-text">Click on a valid part of the map: Navigate towards that point</li>
-                                        <li class="common-text legend-text">Click anywhere on the camera image when navigating: The navigation will stop</li>
-                                        <li class="common-text legend-text">Click and drag anywhere on the image: The robot will turn</li>
-                                    </ul>
-                                </li>
-                                <li class="bold-text common-text legend-text">Mouse right button - Head movements</li>
-                                <li>
-                                    <ul>
-                                        <li class="common-text legend-text">Click and drag anywhere on the camera image: the robot head will move in the dragging direction</li>
-                                        <li class="common-text legend-text">Click anywhere on the camera image\: the robot head will go back to the starting position</li>
-                                    </ul>
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-            </div>
+    <p class="toast" id="toast" role="alert" hidden></p>
+
+    <dialog class="panel" id="help" aria-labelledby="helpTitle">
+        <div class="panel-head">
+            <h2 id="helpTitle">Help and settings</h2>
+            <form method="dialog"><button class="button small">Close</button></form>
         </div>
 
-        <div id="driverBar">
-            <span id="driverStatus" class="common-text" role="status">Connecting...</span>
-            <button id="takeControlBtn" type="button" onclick="sendControl({type: 'take_control'})" hidden>Take control</button>
-            <button id="stopBtn" type="button" title="Stop the robot (Esc)" onclick="emergencyStop()">STOP</button>
-        </div>
+        <h3>Driving</h3>
+        <p>Hold a direction button to move and release it to stop. One person drives at a time; everybody can press STOP.</p>
+        <dl class="keys">
+            <dt><kbd>W</kbd> <kbd>↑</kbd></dt><dd>Go forward</dd>
+            <dt><kbd>A</kbd> <kbd>←</kbd></dt><dd>Turn left</dd>
+            <dt><kbd>D</kbd> <kbd>→</kbd></dt><dd>Turn right</dd>
+            <dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Turn left or right at half speed</dd>
+            <dt><kbd>Esc</kbd></dt><dd>STOP</dd>
+        </dl>
 
-        <script>
-            let wsType="{{wsType}}";
-            let audioBufferLen="{{audioBufferLen}}";
-        </script>
-        <script src="../static/js/eventFunctions.js"></script>
-        <script src="../static/js/audioInMng_modern.js"></script>
-        <script src="../static/js/audioOutMng.js"></script>
-    </body>
+        <h3>Camera</h3>
+        <ul>
+            <li><b>Click the floor:</b> the robot goes there. Only the green areas can be reached.</li>
+            <li><b>Click while the robot is navigating:</b> it stops.</li>
+            <li><b>Drag sideways:</b> the robot turns.</li>
+            <li><b>Move head:</b> choose it above the image, or use the right mouse button. Drag to move the head, click to center it.</li>
+        </ul>
+
+        <h3>Map</h3>
+        <ul>
+            <li><b>Click a white area:</b> the robot goes there.</li>
+            <li><b>Drag:</b> the robot goes to the first point and faces the second.</li>
+            <li><b>Colored boxes under the map:</b> they are buttons. In order: stop, suspend or resume, what a click does, recompute the path.</li>
+            <li><b>If the third box says “Localize”:</b> a click does not move the robot, it tells the robot where it is. Click the box to go back to “Goto”.</li>
+        </ul>
+
+        <h3>Floor colors</h3>
+        <ul class="legend">
+            <li><span class="swatch" style="background:#19c919"></span>Can be reached</li>
+            <li><span class="swatch" style="background:#2b50ff"></span>The robot is navigating</li>
+            <li><span class="swatch" style="background:#e02020"></span>The robot is moving</li>
+        </ul>
+
+        <h3>Settings</h3>
+        <label class="field"><span>Theme</span>
+            <select id="theme"><option value="auto">Same as the system</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+        <label class="field"><span>YARP port to listen to</span>
+            <input type="text" id="audioSource" value="/audioRecorder_nws/audio:o" spellcheck="false" autocapitalize="off"></label>
+        <p class="note">Everybody listens to the same port. Only the driver can change it.</p>
+        <p><a href="/register">Register a new user</a></p>
+        <form class="leave" action="/logout" method="post"><button class="button">Log out {{user}}</button></form>
+    </dialog>
+
+    <script type="module" src="/static/js/app/main.js" data-audio-buffer="{{audioBufferLen}}"></script>
+</body>
 </html>

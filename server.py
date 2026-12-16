@@ -9,12 +9,13 @@ from tornado.web import HTTPError, StaticFileHandler
 import yarp
 
 from python_code.control import ControlHub
+from python_code.videoRelay import PictureRelay, VideoRelay
 from python_code.yarpBridge import BridgeError, SimulatedBridge, StreamSource, YarpBridge
 from python_code.internal_handlers.generic_handlers.ControlHandler import ControlHandler
 from python_code.internal_handlers.generic_handlers.IndexHandler import IndexHandler
-from python_code.internal_handlers.generic_handlers.StreamsHandler import StreamsHandler
 from python_code.internal_handlers.media_handlers.AudioInHandler import AudioInHandler
 from python_code.internal_handlers.media_handlers.AudioOutHandler import AudioBroadcaster, AudioOutHandler
+from python_code.internal_handlers.media_handlers.VideoHandler import VideoHandler
 from python_code.internal_handlers.credential_handlers.LoginHandler import LoginHandler, ActiveUsersRegister
 from python_code.internal_handlers.credential_handlers.RegisterHandler import RegisterHandler
 from python_code.internal_handlers.credential_handlers.LogoutHandler import LogoutHandler
@@ -84,10 +85,10 @@ class PublicFileHandler(StaticFileHandler):
         return super().validate_absolute_path(root, absolute_path)
 
 
-def makeHandlers(streams, bridge, hub, broadcaster, loginDb, audioBufferLen, isSsl, recordPath):
+def makeHandlers(relays, bridge, hub, broadcaster, loginDb, audioBufferLen, recordPath):
     logArgs = {"absPath": ABSPATH, "aur": ActiveUsersRegister(True, True), "my_db": loginDb}
-    return [(r"/", IndexHandler, {"absPath": ABSPATH, "audioBufferLen": audioBufferLen, "isSsl": isSsl}),
-            (r"/streams", StreamsHandler, {"streams": streams}),
+    return [(r"/", IndexHandler, {"absPath": ABSPATH, "audioBufferLen": audioBufferLen}),
+            (r"/video/(\w+)", VideoHandler, {"relays": relays}),
             (r"/control", ControlHandler, {"hub": hub}),
             (r"/wsa", AudioInHandler, {"hub": hub, "bridge": bridge, "recordPath": recordPath}),
             (r"/wsc", AudioOutHandler, {"hub": hub, "bridge": bridge, "broadcaster": broadcaster}),
@@ -109,17 +110,16 @@ def main():
         sys.exit("Error! The folder {0} does not exist".format(recordPath))
 
     # With traefik the page is served over HTTPS, but the certificates are not ours
-    traefik = finder.check("traefik")
-    isSsl = traefik or not finder.check("no_ssl")
     certPath = certName = None
-    if isSsl and not traefik:
+    if not (finder.check("no_ssl") or finder.check("traefik")):
         certPath = findString(finder, "certificates_path", os.path.join(ABSPATH, "resources/certificates"))
         certName = findString(finder, "certificates_name", "host")
 
     if simulate:
-        streams = {"camera": "/static/images/camera.png", "map": "/static/images/map.png"}
+        relays = {name: PictureRelay(os.path.join(ABSPATH, "static/images", name + ".png"))
+                  for name in ("camera", "map")}
     else:
-        streams = findStreams(finder)
+        relays = {name: VideoRelay(source) for name, source in findStreams(finder).items()}
 
     loginDb = sl.connect(os.path.join(ABSPATH, "static/sql_db/users.db"))
     createUsersTable(loginDb)
@@ -127,7 +127,7 @@ def main():
     bridge = makeBridge(finder)
     hub = ControlHub(bridge)
     broadcaster = AudioBroadcaster(bridge)
-    handlers = makeHandlers(streams, bridge, hub, broadcaster, loginDb, audioBufferLen, isSsl, recordPath)
+    handlers = makeHandlers(relays, bridge, hub, broadcaster, loginDb, audioBufferLen, recordPath)
     server = CookieServer(handlers, serverPort, certPath, certName, False, secrets.token_urlsafe())
 
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):

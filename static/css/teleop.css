@@ -1,0 +1,281 @@
+/* Everything fits in the window: nothing to scroll while driving */
+.teleop {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    overflow: hidden;
+}
+
+/* ---- top bar ---- */
+
+.topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 8px 12px;
+}
+
+.topbar h1 { font-size: 19px; }
+.spacer { flex: 1; }
+.driver { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.driver span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--muted); }
+.dot.ok { background: var(--ok); }
+.dot.warn { background: var(--warn); }
+
+/* ---- camera and map ---- */
+
+.topbar { grid-area: 1 / 1; }
+.views { grid-area: 2 / 1; container-type: size; padding: 0 12px; }
+.dock { grid-area: 3 / 1; }
+
+.views-grid {
+    display: grid;
+    height: 100%;
+    gap: 12px;
+    /* The side view is as wide as its picture needs */
+    grid-template-columns: minmax(0, 1fr) clamp(240px, calc(100cqh * var(--side-ratio, 1)), 40cqw);
+}
+
+.view {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: #05090b;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+
+.view.main { order: -1; }
+.view canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.driving .view canvas { cursor: crosshair; }
+.view.lost canvas { opacity: .35; }
+
+.view-bar {
+    position: absolute;
+    inset: 8px 8px auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.view-bar > * { pointer-events: auto; }
+.view-bar h2, .segmented, .view-bar .button {
+    color: #e8f0f3;
+    background: #0e171ce6;
+    border: 1px solid #36505c;
+    border-radius: 8px;
+}
+
+.view-bar h2 { padding: 6px 12px; font-size: 15px; line-height: 22px; white-space: nowrap; }
+.view-bar .swap { margin-left: auto; }
+.view.main .swap { display: none; }
+.view:not(.main) .segmented { display: none; }
+.live { font-weight: 400; color: #a3b8c1; }
+
+.segmented { display: flex; padding: 2px; }
+.segmented label { position: relative; cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.segmented span { display: block; padding: 4px 10px; font-size: 15px; font-weight: 600; border-radius: 6px; white-space: nowrap; }
+.segmented input:checked + span { color: #06222c; background: #6cc3de; }
+.segmented input:focus-visible + span { outline: 3px solid #6cc3de; outline-offset: 2px; }
+
+.view-state {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 56px 16px 16px;
+    text-align: center;
+    font-weight: 600;
+    color: #e8f0f3;
+    pointer-events: none;
+}
+
+.marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.marks circle, .marks line { fill: none; stroke: #ffd84d; stroke-width: 3; stroke-linecap: round; }
+.marks .start { fill: #ffd84d; }
+.marks .click { animation: mark .8s ease-out forwards; }
+@keyframes mark { from { r: 6px; opacity: 1; } to { r: 26px; opacity: 0; } }
+
+/* ---- controls ---- */
+
+.dock {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 12px 24px;
+    padding: 12px;
+}
+
+.drive { display: flex; align-items: center; gap: 8px; }
+.pad { width: 68px; height: 60px; padding: 0; }
+.pad .icon { width: 28px; height: 28px; }
+.pad, .audio-button, .stop { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.speed { display: grid; gap: 4px; width: 150px; margin-left: 12px; font-weight: 600; }
+.speed span { display: flex; justify-content: space-between; }
+.speed input { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); }
+
+.stop {
+    width: 168px;
+    height: 60px;
+    font: 700 24px/1 Nunito, system-ui, sans-serif;
+    color: #ffffff;
+    background: var(--danger);
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.stop:active { filter: brightness(.8); }
+.audio { display: flex; justify-content: flex-end; gap: 8px; }
+.audio-button { min-height: 60px; white-space: normal; }
+
+/* ---- messages and help ---- */
+
+.toast {
+    position: fixed;
+    left: 50%;
+    top: 64px;
+    z-index: 5;
+    max-width: calc(100vw - 32px);
+    padding: 10px 16px;
+    font-weight: 600;
+    color: var(--page);
+    background: var(--text);
+    border-radius: 8px;
+    transform: translateX(-50%);
+}
+
+/* Only over the images: the driver status and STOP are never covered */
+.panel {
+    position: relative;
+    grid-area: 2 / 1;
+    justify-self: end;
+    z-index: 4;
+    width: min(100%, 420px);
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0 20px 24px;
+    overflow: auto;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+
+.panel-head {
+    position: sticky;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 0 12px;
+    background: var(--surface);
+}
+
+.panel h2 { font-size: 21px; }
+.panel h3 { margin: 24px 0 8px; font-size: 17px; }
+.panel ul { display: grid; gap: 6px; padding-left: 20px; }
+.panel .legend { padding: 0; list-style: none; }
+.legend li { display: flex; align-items: center; gap: 10px; }
+.swatch { width: 18px; height: 18px; border-radius: 4px; }
+.panel .field { margin-bottom: 12px; }
+.panel .note { margin-bottom: 16px; }
+.leave { margin-top: 20px; }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin-top: 12px; }
+kbd {
+    display: inline-block;
+    min-width: 28px;
+    padding: 2px 7px;
+    font: 600 14px/1.4 Nunito, system-ui, sans-serif;
+    text-align: center;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+}
+
+/* With enough space the labels do not cover the images */
+@media (min-width: 761px) and (min-height: 521px) {
+    .view-bar {
+        inset: 0 0 auto;
+        height: 44px;
+        padding: 0 6px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--line);
+    }
+    .view-bar h2 { padding: 0 6px; color: var(--text); background: none; border: 0; font-size: 16px; }
+    .view-bar .live { color: var(--muted); }
+    .view-bar .button, .segmented { color: var(--text); background: var(--raised); border-color: var(--line); }
+    .view-bar .button.small, .segmented label span { min-height: 30px; }
+    .segmented input:checked + span { color: var(--on-accent); background: var(--accent); }
+    .view canvas, .marks { inset: 44px 0 0; height: calc(100% - 44px); }
+    .views-grid { grid-template-columns: minmax(0, 1fr) clamp(240px, calc((100cqh - 44px) * var(--side-ratio, 1)), 40cqw); }
+}
+
+/* ---- narrow windows ---- */
+
+@media (max-width: 1000px) {
+    .wide { display: none; }
+    .dock { gap: 12px; }
+    .speed { width: 110px; margin-left: 4px; }
+    .stop { width: 120px; }
+    .audio-button { flex-direction: column; gap: 2px; width: 96px; padding: 0 6px; font-size: 14px; }
+}
+
+/* ---- phones held upright: camera above the map ---- */
+
+@media (max-width: 760px) and (orientation: portrait) {
+    .topbar { gap: 8px; padding: 6px 8px; }
+    .topbar h1, .topbar form { display: none; }     /* "Log out" is in the help too */
+    .views { padding: 0 8px; }
+    .views-grid {
+        gap: 8px;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: min(calc(100cqw / var(--main-ratio, 1.33)), 65cqh) minmax(0, 1fr);
+    }
+    .dock { grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; }
+    .drive { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); }
+    .pad { width: 100%; height: 64px; }
+    .speed { grid-column: 1 / -1; grid-template-columns: 104px 1fr; align-items: center; width: 100%; margin: 0; gap: 12px; }
+    .stop { width: 100%; height: 64px; }
+    .audio-button { flex: 1; width: auto; min-height: 64px; }
+}
+
+/* ---- phones held sideways: controls on the right ---- */
+
+@media (max-height: 520px) and (orientation: landscape) {
+    .teleop { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 216px; }
+    .topbar { grid-area: 1 / 1 / 2 / 3; min-height: 44px; padding: 4px 8px; }
+    .views { padding: 0 0 8px 8px; }
+    .views-grid { gap: 8px; grid-template-columns: minmax(0, 1fr) clamp(110px, calc(100cqh * var(--side-ratio, 1)), 35cqw); }
+    .dock { grid-area: 2 / 2; grid-template-columns: minmax(0, 1fr); align-content: space-between; gap: 6px; padding: 0 8px 8px; }
+    .drive { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .pad { width: 100%; }
+    .speed { grid-column: 1 / -1; width: 100%; margin: 0; gap: 0; }
+    .stop { width: 100%; }
+    .audio-button { flex: 1; width: auto; min-height: 52px; }
+    .view:not(.main) .view-bar h2 { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .marks .click { animation: none; }
+}

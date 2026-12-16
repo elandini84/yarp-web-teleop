@@ -4,10 +4,9 @@ from tornado.web import RequestHandler
 
 class IndexHandler(RequestHandler):
 
-    def initialize(self, absPath, audioBufferLen, isSsl):
+    def initialize(self, absPath, audioBufferLen):
         self._page = os.path.join(absPath, "static", "html", "index.html")
         self._audioBufferLen = audioBufferLen
-        self._ssl = isSsl
 
     def get_current_user(self):
         return self.get_secure_cookie("user")
@@ -16,6 +15,4 @@ class IndexHandler(RequestHandler):
         if not self.current_user:
             self.redirect("/login")
             return
-        self.render(self._page,
-                    wsType="wss://" if self._ssl else "ws://",
-                    audioBufferLen=self._audioBufferLen)
+        self.render(self._page, user=self.current_user.decode(), audioBufferLen=self._audioBufferLen)

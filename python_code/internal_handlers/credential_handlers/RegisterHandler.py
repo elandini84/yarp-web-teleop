@@ -6,23 +6,22 @@ class RegisterHandler(BaseLogHandler):
         BaseLogHandler.initialize(self, absPath, aur, myPage, my_db)
         self._adminKey = "" if adminkey is None else adminkey
 
-    def get(self):
-        self.render(self.absPath,logaction = "Log out" if self.current_user else "Log in",loglink = "logout" if self.current_user else "login")
+    def _show(self, userName="", error=""):
+        self.render(self.absPath, userName=userName, error=error, logged=bool(self.current_user))
 
+    def get(self):
+        self._show()
 
     def post(self):
-        if not self.checkUser(self.get_argument("name")):
-            if len(self.get_argument("name")) <= 0:
-                self.redirect("/register")
-                return
-            if len(self.get_argument("password")) <= 0:
-                self.redirect("/register")
-                return
-            if self.get_argument("admin_key") != self._adminKey and self._adminKey != "":
-                self.redirect("/register")
-                return
-            query = ['''INSERT INTO users (id, name, password) VALUES (?,?,?)''',(self.countUsers()+1,self.get_argument("name"),self.get_argument("password"))]
-            cursor = self.my_db.cursor()
-            cursor.execute(*query)
+        name = self.get_body_argument("name", "")
+        password = self.get_body_argument("password", "", strip=False)
+        if not name or not password:
+            self._show(name, "Choose a user name and a password.")
+        elif self._adminKey and self.get_body_argument("admin_key", "", strip=False) != self._adminKey:
+            self._show(name, "Wrong admin key. Ask who manages the robot.")
+        elif self.checkUser(name):
+            self._show(name, "This user name is already taken. Choose another one.")
+        else:
+            self.my_db.execute("INSERT INTO users (name, password) VALUES (?,?)", (name, password))
             self.my_db.commit()
-        self.redirect("/login")
+            self.redirect("/" if self.current_user else "/login?registered=1")

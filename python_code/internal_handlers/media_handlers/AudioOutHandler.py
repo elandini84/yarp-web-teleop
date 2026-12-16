@@ -46,25 +46,33 @@ class AudioOutHandler(AuthenticatedSocket):
 
         # The source is shared, so only who drives can change it
         current = self._bridge.audio_source()
-        if not isinstance(source, str) or not source.startswith("/"):
-            source = current
         if current and source != current and not self._hub.isDriverUser(self.user):
             source = current
+        if not isinstance(source, str) or not source.startswith("/"):
+            self._sendError("Write the name of a YARP port to listen to, for example /audioRecorder_nws/audio:o")
+            return
         self._format = None
         self._broadcaster.add(self)
-        if source and not await IOLoop.current().run_in_executor(None, self._bridge.connect_audio, source):
-            print("Cannot connect to the audio port {0}".format(source))
+        if not await IOLoop.current().run_in_executor(None, self._bridge.connect_audio, source):
+            self._sendError("Cannot connect to the audio port {0}".format(source))
 
     def on_close(self):
         self._broadcaster.remove(self)
 
     def sendSound(self, samples, channels, frequency, data):
+        if self._format != (samples, channels, frequency):
+            self._format = (samples, channels, frequency)
+            self._write(json.dumps({"type": "format",
+                                    "samples": samples,
+                                    "channels": channels,
+                                    "frequency": frequency}))
+        self._write(data, binary=True)
+
+    def _sendError(self, message):
+        self._write(json.dumps({"type": "error", "message": message}))
+
+    def _write(self, *args, **kwargs):
         try:
-            if self._format != (samples, channels, frequency):
-                self._format = (samples, channels, frequency)
-                self.write_message(json.dumps({"numSamples": samples,
-                                               "numChannels": channels,
-                                               "frequency": frequency}))
-            self.write_message(data, binary=True)
+            self.write_message(*args, **kwargs)
         except WebSocketClosedError:
             self._broadcaster.remove(self)

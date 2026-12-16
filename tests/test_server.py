@@ -36,6 +36,18 @@ class Bridge(Output):
         return sounds
 
 
+class Relay(object):
+    def __init__(self):
+        self.viewers = []
+
+    def add(self, viewer):
+        self.viewers.append(viewer)
+        viewer.sendStatus(True)
+
+    def remove(self, viewer):
+        self.viewers.remove(viewer)
+
+
 class ServerTest(AsyncHTTPTestCase):
     def get_app(self):
         db = sqlite3.connect(":memory:")
@@ -44,9 +56,9 @@ class ServerTest(AsyncHTTPTestCase):
         self.bridge = Bridge()
         self.hub = ControlHub(self.bridge)
         self.broadcaster = AudioBroadcaster(self.bridge)
-        streams = {"camera": server.StreamSource(None, "host", 1), "map": "/static/images/map.png"}
-        return Application(server.makeHandlers(streams, self.bridge, self.hub, self.broadcaster,
-                                               db, 640, False, None), cookie_secret="test")
+        self.relays = {"camera": Relay(), "map": Relay()}
+        return Application(server.makeHandlers(self.relays, self.bridge, self.hub, self.broadcaster,
+                                               db, 640, None), cookie_secret="test")
 
     async def login(self, name, password):
         response = await self.http_client.fetch(self.get_url("/login"), method="POST", follow_redirects=False,
@@ -60,7 +72,7 @@ class ServerTest(AsyncHTTPTestCase):
 
     @gen_test
     async def test_sockets_need_a_login(self):
-        for path in ("/control", "/wsa", "/wsc"):
+        for path in ("/control", "/wsa", "/wsc", "/video/camera"):
             with self.assertRaises(HTTPClientError) as e:
                 await self.socket(path)
             self.assertEqual(e.exception.code, 401)
@@ -75,12 +87,55 @@ class ServerTest(AsyncHTTPTestCase):
         self.assertEqual(response.code, 200)
 
     @gen_test
-    async def test_page_and_streams(self):
+    async def test_page(self):
         cookie = {"Cookie": await self.login("anna", "a")}
         page = await self.http_client.fetch(self.get_url("/"), headers=cookie)
-        self.assertIn(b"stopBtn", page.body)
-        streams = await self.http_client.fetch(self.get_url("/streams"), headers=cookie)
-        self.assertEqual(json.loads(streams.body), {"camera": "http://host:1/?action", "map": "/static/images/map.png"})
+        self.assertIn(b"Log out<span class=\"wide\">&nbsp;anna", page.body)
+
+    @gen_test
+    async def test_slow_viewer_skips_the_old_frames(self):
+        viewer = await self.socket("/video/camera", await self.login("anna", "a"))
+        self.assertEqual(json.loads(await viewer.read_message()), {"live": True})
+        for i in range(5):
+            self.relays["camera"].viewers[0].sendFrame(b"%d" % i)
+        received = [await viewer.read_message(), await viewer.read_message()]
+        await viewer.write_message("{}")
+        received.append(await viewer.read_message())
+        self.assertEqual(received, [b"0", b"1", b"4"])
+        viewer.close()
+        while self.relays["camera"].viewers:
+            await self.asyncWait()
+        with self.assertRaises(HTTPClientError) as e:
+            await self.socket("/video/other", await self.login("bob", "b"))
+        self.assertEqual(e.exception.code, 404)
+
+    async def post(self, path, **data):
+        return await self.http_client.fetch(self.get_url(path), method="POST", follow_redirects=False,
+                                            body=urlencode(data), raise_error=False)
+
+    @gen_test
+    async def test_account_pages_explain_the_errors(self):
+        key = server.ADMINKEY
+        for path, data, text in (
+                ("/login", {"name": "<b>", "password": "a"}, "no user with this name"),
+                ("/login", {"name": "anna", "password": "x"}, "Wrong password"),
+                ("/register", {"name": "carl", "password": "", "admin_key": key}, "Choose a user name"),
+                ("/register", {"name": "carl", "password": "c", "admin_key": "x"}, "Wrong admin key"),
+                ("/register", {"name": "anna", "password": "c", "admin_key": key}, "already taken")):
+            response = await self.post(path, **data)
+            self.assertIn(text, response.body.decode())
+            self.assertNotIn("<b>\"", response.body.decode())
+        response = await self.post("/register", name="carl", password="c", admin_key=key)
+        self.assertEqual(response.headers["Location"], "/login?registered=1")
+        cookie = await self.login("carl", "c")
+        response = await self.post("/login", name="carl", password="c")
+        self.assertIn("already logged in", response.body.decode())
+        for method, body in (("GET", None), ("POST", "")):      # without a login
+            response = await self.http_client.fetch(self.get_url("/logout"), method=method, body=body,
+                                                    follow_redirects=False, raise_error=False)
+            self.assertEqual(response.headers["Location"], "/login")
+        response = await self.http_client.fetch(self.get_url("/logout"), headers={"Cookie": cookie})
+        self.assertIn(b"carl", response.body)
 
     @gen_test
     async def test_driving(self):
@@ -106,13 +161,15 @@ class ServerTest(AsyncHTTPTestCase):
         await control.read_message()
 
         listener = await self.socket("/wsc", bobCookie)
+        await listener.write_message(json.dumps({"play": True, "audioPort": "audio"}))
+        self.assertEqual(json.loads(await listener.read_message())["type"], "error")
         await listener.write_message(json.dumps({"play": True, "audioPort": "/audio:o"}))
         while self.bridge.source is None:
             await self.asyncWait()
         self.bridge.sounds = [(2, 1, 16000, b"\1\0\2\0")]
         self.broadcaster.poll()
         self.assertEqual(json.loads(await listener.read_message()),
-                         {"numSamples": 2, "numChannels": 1, "frequency": 16000})
+                         {"type": "format", "samples": 2, "channels": 1, "frequency": 16000})
         self.assertEqual(await listener.read_message(), b"\1\0\2\0")
 
         for cookie, data in ((bobCookie, b"\3\0"), (annaCookie, b"\4\0")):
