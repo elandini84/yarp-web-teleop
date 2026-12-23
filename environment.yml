@@ -1,13 +1,13 @@
-# Runs the web application and the dummy robot (dummyRobot.py), without other repositories:
+# The Python packages of the web application:
 #   conda env create -f environment.yml
-#   conda activate yarp-web-teleop
+#   conda activate yarp_web_teleop
+# YARP 4.1 and its Python bindings are not included: use the ones of your YARP build.
 name: yarp_web_teleop
 channels:
   - conda-forge
   - nodefaults
 dependencies:
-  - python=3.12      # with yarpserver, yarpmanager and the Python bindings
+  - python=3.12
   - tornado>=6.2
   - numpy
   - openssl
-

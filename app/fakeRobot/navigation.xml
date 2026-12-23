@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE robot PUBLIC "-//YARP//DTD yarprobotinterface 3.0//EN" "http://www.yarp.it/DTD/yarprobotinterfaceV3.0.dtd">
+
+<!-- Map and localization of the fake robot (fakeRobot.xml). The localization is the real odomLocalizer
+     of the navigation repository, which follows the odometry of the fake wheels.
+     Run it from this folder, after fakeRobotState.py, whose odometry it reads:
+       yarprobotinterface --config navigation.xml
+     The path planner runs apart, when this is ready (see robotPathPlanner.ini). -->
+
+<robot name="fakeNavigation" build="1" portprefix="/fakeNavigation">
+    <devices>
+
+        <!-- The map called "test", with a few named locations -->
+        <device name="map" type="map2DStorage">
+            <param name="mapCollectionContext"> fakeRobot </param>
+            <param name="mapCollectionFile"> maps/maps_collection.ini </param>
+            <param name="mapLocationsFile"> maps/locations.ini </param>
+        </device>
+        <device name="map_nws" type="map2D_nws_yarp">
+            <param name="name"> /map2D_nws_yarp/rpc </param>
+            <action phase="startup" level="5" type="attach">
+                <param name="device"> map </param>
+            </action>
+        </device>
+
+        <device name="localization" type="odomLocalizer">
+            <group name="ODOMLOCALIZER_GENERAL">
+                <param name="local_name"> /odomLocalizer </param>
+            </group>
+            <group name="LOCALIZATION">
+                <param name="use_localization_from_odometry_port"> 1 </param>
+                <param name="use_localization_from_tf"> 0 </param>
+            </group>
+            <group name="TF">
+                <param name="robot_frame_id"> ground_link </param>
+                <param name="map_frame_id"> map </param>
+            </group>
+            <group name="ODOMETRY">
+                <param name="odometry_broadcast_port"> /fakeRobot/odometry:o </param>
+            </group>
+            <group name="INITIAL_POS">
+                <param name="initial_map"> test </param>
+                <param name="initial_x"> 0.0 </param>
+                <param name="initial_y"> 0.0 </param>
+                <param name="initial_theta"> 0.0 </param>
+            </group>
+        </device>
+        <device name="localization_nws" type="localization2D_nws_yarp">
+            <group name="GENERAL">
+                <param name="name"> /localization2D_nws_yarp </param>
+            </group>
+            <action phase="startup" level="5" type="attach">
+                <param name="device"> localization </param>
+            </action>
+            <!-- No detach action: detaching from odomLocalizer never returns, and the interface would not stop -->
+        </device>
+
+    </devices>
+</robot>
