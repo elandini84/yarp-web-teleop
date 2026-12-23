@@ -1,23 +1,113 @@
 <application>
    <name>web_teleop_test</name>
-   <description>The web interface with a dummy robot, to test it on this computer. See README.md</description>
+   <description>The web interface with a fake robot, to test it on this computer. See README.md</description>
 
-   <!-- Only $ENV{} is used here: $PAR{} does not exist in YARP 4.0, the version available in conda.
-        The audio connections have no resampling, because the dummy robot uses 16 kHz already. -->
-
-   <module>
-      <name>python3</name>
-      <parameters>dummyRobot.py</parameters>
-      <workdir>$ENV{WEB_TELEOP_SOURCE_DIR}</workdir>
-      <node>localhost</node>
-   </module>
+   <!-- The robot is made of YARP fake devices (app/fakeRobot/fakeRobot.xml). On top of it run the real
+        baseControl2, odomLocalizer, robotPathPlanner, freeFloorViewer and navigationGUI of the
+        navigation repository, so the web interface talks to the same programs as on R1.
+        "Run all" starts the modules together, and each one waits for the ports it needs.
+        "Stop all" stops them from the top: they are listed from the web server down to the
+        hardware, because the navigation does not stop if the robot goes away before it.
+        The audio connections have no resampling, because the fake audio devices use 16 kHz already. -->
 
    <module>
       <name>python3</name>
       <parameters>server.py --camera_name /freeFloorViewer/floorEnhanced:o --map_name /navigationGui/map:o --audio_name /audioRecorder_nws/audio:o --server_port 16001 --no_ssl</parameters>
       <workdir>$ENV{WEB_TELEOP_SOURCE_DIR}</workdir>
       <node>localhost</node>
+      <dependencies>
+         <port timeout="30">/freeFloorViewer/floorEnhanced:o</port>
+         <port timeout="30">/navigationGui/map:o</port>
+      </dependencies>
    </module>
+
+   <module>
+      <name>navigationGUI</name>
+      <parameters>--from navigationGUI.ini</parameters>
+      <workdir>$ENV{WEB_TELEOP_SOURCE_DIR}/app/fakeRobot</workdir>
+      <node>localhost</node>
+      <dependencies>
+         <port timeout="30">/navigation2D_nws_yarp/rpc</port>
+      </dependencies>
+   </module>
+
+   <module>
+      <name>freeFloorViewer</name>
+      <parameters>--from freeFloorViewer.ini</parameters>
+      <workdir>$ENV{WEB_TELEOP_SOURCE_DIR}/app/fakeRobot</workdir>
+      <node>localhost</node>
+      <dependencies>
+         <port timeout="30">/navigation2D_nws_yarp/rpc</port>
+         <port timeout="30">/fakeRobot/depthCamera/rpc:i</port>
+      </dependencies>
+   </module>
+
+   <module>
+      <name>yarpdev</name>
+      <parameters>--device deviceBundler --wrapper_device navigation2D_nws_yarp --attached_device robotPathPlannerDev --from robotPathPlanner.ini</parameters>
+      <workdir>$ENV{WEB_TELEOP_SOURCE_DIR}/app/fakeRobot</workdir>
+      <node>localhost</node>
+      <dependencies>
+         <port timeout="30">/localization2D_nws_yarp/rpc</port>
+         <port timeout="30">/map2D_nws_yarp/rpc</port>
+         <port timeout="30">/fakeRobot/laser:o</port>
+      </dependencies>
+   </module>
+
+   <module>
+      <name>yarprobotinterface</name>
+      <parameters>--config navigation.xml</parameters>
+      <workdir>$ENV{WEB_TELEOP_SOURCE_DIR}/app/fakeRobot</workdir>
+      <node>localhost</node>
+      <dependencies>
+         <port timeout="30">/fakeRobot/odometry:o</port>
+      </dependencies>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>fakeRobotState.py</parameters>
+      <workdir>$ENV{WEB_TELEOP_SOURCE_DIR}/app/fakeRobot</workdir>
+      <node>localhost</node>
+      <dependencies>
+         <port timeout="30">/fakeRobot/mobile_base/state:o</port>
+         <port timeout="30">/fakeRobot/head/state:o</port>
+         <port timeout="30">/frameTransformServer/frameTransformSet_nws_yarp/thrift</port>
+      </dependencies>
+   </module>
+
+   <module>
+      <name>baseControl2</name>
+      <parameters>--from baseControl2.ini --skip_robot_interface_check</parameters>
+      <workdir>$ENV{WEB_TELEOP_SOURCE_DIR}/app/fakeRobot</workdir>
+      <node>localhost</node>
+      <dependencies>
+         <port timeout="30">/fakeRobot/mobile_base/state:o</port>
+      </dependencies>
+   </module>
+
+   <module>
+      <name>yarprobotinterface</name>
+      <parameters>--config fakeRobot.xml</parameters>
+      <workdir>$ENV{WEB_TELEOP_SOURCE_DIR}/app/fakeRobot</workdir>
+      <node>localhost</node>
+   </module>
+
+   <!-- Inside the fake robot: navigation and driving buttons to the base -->
+
+   <connection>
+      <from>/robotGoto/control:o</from>
+      <to>/baseControl/input/command/data:i</to>
+      <protocol>tcp+recv.portmonitor+type.dll+file.joy2vel</protocol>
+   </connection>
+
+   <connection>
+      <from>/freeFloorViewer/baseVelCmd:o</from>
+      <to>/baseControl/input/aux/data:i</to>
+      <protocol>tcp</protocol>
+   </connection>
+
+   <!-- The web interface, as in web_teleop_server -->
 
    <connection>
       <from>/webview/navClick:o</from>

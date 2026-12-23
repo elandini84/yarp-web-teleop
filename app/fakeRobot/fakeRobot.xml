@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE robot PUBLIC "-//YARP//DTD yarprobotinterface 3.0//EN" "http://www.yarp.it/DTD/yarprobotinterfaceV3.0.dtd">
+
+<!-- The hardware of a robot, made of YARP fake devices, to test the web interface without a robot.
+     Run it from this folder, where the laser finds the map:
+       yarprobotinterface --config fakeRobot.xml
+     The rest runs on top of it, as on R1: baseControl2 drives the wheels, fakeRobotState.py
+     computes the odometry and the frames, navigation.xml localizes and plans, and freeFloorViewer
+     and navigationGUI make the images for the web interface. See README.md -->
+
+<robot name="fakeRobot" build="1" portprefix="/fakeRobot">
+    <devices>
+
+        <!-- Camera: a fixed color gradient, and a depth of 1.5 m everywhere -->
+        <device name="depthCamera" type="fakeDepthCamera">
+            <param name="rgb_w"> 640 </param>
+            <param name="rgb_h"> 480 </param>
+            <param name="dep_w"> 640 </param>
+            <param name="dep_h"> 480 </param>
+            <param name="rgb_Hfov"> 60 </param>
+            <param name="rgb_Vfov"> 45 </param>
+            <param name="dep_Hfov"> 60 </param>
+            <param name="dep_Vfov"> 45 </param>
+            <param name="test_distance_constant"> 1.5 </param>
+        </device>
+        <device name="depthCamera_nws" type="RGBDSensor_nws_yarp">
+            <param name="name"> /fakeRobot/depthCamera </param>
+            <param name="period"> 0.1 </param>
+            <action phase="startup" level="5" type="attach">
+                <param name="device"> depthCamera </param>
+            </action>
+            <action phase="shutdown" level="5" type="detach" />
+        </device>
+
+        <!-- Head: joint 0 is the pitch (positive down), joint 1 the yaw (positive left) -->
+        <device name="head" type="fakeMotionControl">
+            <group name="GENERAL">
+                <param name="Joints"> 2 </param>
+                <param name="AxisName"> (neck_pitch neck_yaw) </param>
+            </group>
+            <group name="LIMITS">
+                <param name="Max"> (10 60) </param>
+                <param name="Min"> (-20 -60) </param>
+            </group>
+        </device>
+        <device name="head_nws" type="controlBoard_nws_yarp">
+            <param name="name"> /fakeRobot/head </param>
+            <action phase="startup" level="5" type="attach">
+                <param name="device"> head </param>
+            </action>
+            <action phase="shutdown" level="5" type="detach" />
+        </device>
+
+        <!-- Wheels: joint 0 is the left one, joint 1 the right one. baseControl2 moves them -->
+        <device name="mobile_base" type="fakeMotionControl">
+            <group name="GENERAL">
+                <param name="Joints"> 2 </param>
+                <param name="AxisName"> (left_wheel right_wheel) </param>
+            </group>
+        </device>
+        <device name="mobile_base_nws" type="controlBoard_nws_yarp">
+            <param name="name"> /fakeRobot/mobile_base </param>
+            <action phase="startup" level="5" type="attach">
+                <param name="device"> mobile_base </param>
+            </action>
+            <action phase="shutdown" level="5" type="detach" />
+        </device>
+
+        <!-- Laser: what it would see in the map, from the position that fakeRobotState.py sends it -->
+        <device name="laser" type="fakeLaser">
+            <param name="test"> use_mapfile </param>
+            <group name="MAP_MODE">
+                <param name="map_file"> maps/room.map </param>
+            </group>
+            <param name="localization_port"> /fakeRobot/laser/location:i </param>
+            <param name="rpc_test_port"> /fakeRobot/laser/test:i </param>
+            <param name="clip_max"> 8.0 </param>
+        </device>
+        <device name="laser_nws" type="rangefinder2D_nws_yarp">
+            <param name="name"> /fakeRobot/laser:o </param>
+            <param name="period"> 0.1 </param>
+            <action phase="startup" level="5" type="attach">
+                <param name="device"> laser </param>
+            </action>
+            <action phase="shutdown" level="5" type="detach" />
+        </device>
+
+        <!-- Frames: fakeRobotState.py writes in it where the robot and the camera are -->
+        <device name="frames" type="frameTransformServer">
+            <param name="config_name"> fts_yarp_only.xml </param>
+        </device>
+
+        <!-- Audio, with the names of the robot. The speaker discards what it receives,
+             the microphone sends a quiet 440 Hz tone. -->
+        <device name="speaker" type="fakeSpeaker">
+            <group name="AUDIO_BASE">
+                <param name="rate"> 16000 </param>
+                <param name="channels"> 1 </param>
+            </group>
+        </device>
+        <device name="speaker_nws" type="AudioPlayerWrapper">
+            <param name="name"> /audioPlayerWrapper </param>
+            <param name="playback_network_buffer_size"> 0.2 </param>
+            <param name="start"> true </param>
+            <action phase="startup" level="5" type="attach">
+                <param name="device"> speaker </param>
+            </action>
+            <action phase="shutdown" level="5" type="detach" />
+        </device>
+
+        <device name="microphone" type="fakeMicrophone">
+            <param name="signal_amplitude"> 1000 </param>
+            <param name="driver_frame_size"> 160 </param>   <!-- every 10 ms: 16000 samples a second -->
+            <group name="AUDIO_BASE">
+                <param name="rate"> 16000 </param>
+                <param name="channels"> 1 </param>
+            </group>
+        </device>
+        <device name="microphone_nws" type="audioRecorder_nws_yarp">
+            <param name="name"> /audioRecorder_nws </param>
+            <param name="min_samples_over_network"> 1600 </param>
+            <param name="max_samples_over_network"> 1600 </param>
+            <param name="start"> true </param>
+            <param name="send_sound_on_stop"> false </param>   <!-- stream it, instead of sending it all at the end -->
+            <action phase="startup" level="5" type="attach">
+                <param name="device"> microphone </param>
+            </action>
+            <action phase="shutdown" level="5" type="detach" />
+        </device>
+
+    </devices>
+</robot>
