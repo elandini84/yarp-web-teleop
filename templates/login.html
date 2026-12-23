@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Log in - YARP teleoperation</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/images/favicon/favicon-32x32.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/images/favicon/apple-touch-icon.png">
+    <script src="/static/js/app/theme.js"></script>
+    <link rel="stylesheet" href="/static/css/base.css">
+    <link rel="stylesheet" href="/static/css/account.css">
+</head>
+<body class="account">
+    <main class="card">
+        <p class="product">YARP teleoperation</p>
+        <h1>Log in</h1>
+        {% if registered %}<p class="message ok" role="status">User registered. You can log in now.</p>{% end %}
+        {% if error %}<p class="message error" role="alert">{{error}}</p>{% end %}
+        <form action="/login" method="post">
+            <label class="field"><span>User name</span><input name="name" type="text" autocomplete="username" required value="{{userName}}" autocapitalize="off" autofocus></label>
+            <label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
+            <button class="button primary">Log in</button>
+        </form>
+        <p class="other">No user yet? <a href="/register">Register</a></p>
+    </main>
+</body>
+</html>

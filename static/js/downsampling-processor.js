@@ -1,37 +1,45 @@
+const OUTPUT_RATE = 16000;
+
+/** Converts the microphone to 16 bit samples at 16 kHz, in blocks of a fixed length. */
 class DownsamplingProcessor extends AudioWorkletProcessor {
-    constructor() {
+    constructor(options) {
         super();
-        this.downsampled = new Int16Array(2048);
-        this.downsample_offset = 0;
-        this.audioBufferLen = 640;
-        this.sampleRateRatio = sampleRate / 16000;
+        this.length = options.processorOptions.bufferLength;
+        this.ratio = sampleRate / OUTPUT_RATE;
+        this.output = new Int16Array(this.length);
+        this.filled = 0;
+        this.sum = 0;
+        this.count = 0;
+        this.position = 0;
     }
 
-    process(inputs, outputs, parameters) {
-        const input = inputs[0];
-        if (input.length > 0) {
-            const inputData = input[0];
-            for (let i = 0; i < inputData.length; i += this.sampleRateRatio) {
-                const sidx = Math.floor(i);
-                const tidx = Math.floor(i / this.sampleRateRatio);
-                this.downsampled[this.downsample_offset + tidx] = inputData[sidx] * 32767;
-            }
-            this.downsample_offset += Math.floor(inputData.length / this.sampleRateRatio);
-            if (this.downsample_offset > this.audioBufferLen) {
-                this.processSamples();
+    process(inputs) {
+        const input = inputs[0][0];
+        if (input) {
+            for (const sample of input) {
+                // Each output sample is the mean of the input samples it replaces
+                this.sum += sample;
+                this.count++;
+                this.position++;
+                if (this.position >= this.ratio) {
+                    this.position -= this.ratio;
+                    this.push(this.sum / this.count);
+                    this.sum = 0;
+                    this.count = 0;
+                }
             }
         }
-        return true; // Keep processor alive
+        return true;
     }
 
-    processSamples() {
-        while (this.downsample_offset > this.audioBufferLen) {
-            const output = this.downsampled.slice(0, this.audioBufferLen);
-            this.downsampled.copyWithin(0, this.audioBufferLen);
-            this.downsample_offset -= this.audioBufferLen;
-            this.port.postMessage(output.buffer);
+    push(value) {
+        this.output[this.filled++] = Math.max(-1, Math.min(1, value)) * 32767;
+        if (this.filled === this.length) {
+            this.port.postMessage(this.output.buffer, [this.output.buffer]);
+            this.output = new Int16Array(this.length);
+            this.filled = 0;
         }
     }
 }
 
-registerProcessor('downsampling-processor', DownsamplingProcessor);
+registerProcessor("downsampling-processor", DownsamplingProcessor);

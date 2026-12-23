@@ -1,204 +1,160 @@
-from tornado.web import StaticFileHandler
-import tornado.httpserver
-import yarp
-from threading import Lock
-import sqlite3 as sl
-import json
+#!/usr/bin/env python3
+"""Web interface to drive a YARP robot. The options are described in README.md"""
+import asyncio
 import os
-import signal, sys, threading
-import secrets
+import signal
+import sys
 
-from python_code.internal_handlers.generic_handlers.NavClickHandler import NavClickHandler
-from python_code.internal_handlers.generic_handlers.ButtonsHandler import ButtonsHandler
+from tornado.httpserver import HTTPServer
+from tornado.ioloop import PeriodicCallback
+from tornado.web import Application
+
+from python_code.accounts import AccountError, DataFolder, UserStore, defaultDataPath
+from python_code.control import ControlHub
+from python_code.simulation import Options, SimulatedBridge
+from python_code.videoRelay import PictureRelay, VideoRelay
+from python_code.internal_handlers.credential_handlers.AccountHandlers import (
+    AuthHandler, LoginHandler, LogoutHandler, RegisterHandler)
+from python_code.internal_handlers.generic_handlers.ControlHandler import ControlHandler
 from python_code.internal_handlers.generic_handlers.IndexHandler import IndexHandler
 from python_code.internal_handlers.media_handlers.AudioInHandler import AudioInHandler
-from python_code.internal_handlers.media_handlers.AudioOutHandler import AudioOutHandler
-from python_code.internal_handlers.credential_handlers.LoginHandler import LoginHandler, ActiveUsersRegister
-from python_code.internal_handlers.credential_handlers.RegisterHandler import RegisterHandler
-from python_code.internal_handlers.credential_handlers.LogoutHandler import LogoutHandler
-from python_code.internal_handlers.credential_handlers.AuthHandler import AuthHandler
-from python_code.utils.cookieServer import CookieServer
-
-## Execution example
-# python3 server.py --camera_port 10009 --camera_host 192.168.92.109 --map_port 10014 --no_ssl
-# python3 server.py --camera_port 10010 --camera_host 192.168.20.162 --map_port 10010 --no_ssl
-# python3 server.py --simulate --no_ssl
-# python3 server.py --simulate
+from python_code.internal_handlers.media_handlers.AudioOutHandler import AudioBroadcaster, AudioOutHandler
+from python_code.internal_handlers.media_handlers.VideoHandler import VideoHandler
 
 ABSPATH = os.path.dirname(os.path.realpath(__file__))
-ADMINKEY = "1234qwer"
-SERVERPORT = 16001
-NETWORK = None
-RESFINDER = None
-NAVCLICKPORT = None
-HEADCLICKPORT = None
-MAPCLICKPORT = None
-MICPORT = None
-NAVCLICKPORTNAME = "/webview/navClick:o"
-HEADCLICKPORTNAME = "/webview/headClick:o"
-MAPCLICKPORTNAME = "/webview/mapClick:o"
-MICPORTNAME = "/webview/microphone:o"
-WEBLOCK = Lock()
-AUDIOBUFFLEN = 640
-dirname = os.path.dirname(__file__)
-dbPath = os.path.join(dirname, "static/sql_db/users.db")
-certificates_folder = os.path.join(dirname, "resources/certificates")
-certificates_name = "host"
-loginDb = sl.connect(dbPath)
+CONTROL_PERIOD_MS = 50
+AUDIO_PERIOD_MS = 10
 
 
-def createUsersTable(inputDb):
-    sql_create_projects_table = ''' CREATE TABLE IF NOT EXISTS users (
-                                        id integer primary key,
-                                        name text not null,
-                                        password text not null) '''
+def readOptions(argv):
+    if "--no_yarp" in argv:
+        return Options(argv)
     try:
-        c = inputDb.cursor()
-        c.execute(sql_create_projects_table)
-    except Exception as e:
-        print("This is an error")
-        print(e)
+        import yarp
+    except ImportError as e:
+        sys.exit("Error! Cannot import the YARP python bindings: {0}\n"
+                 "Use --no_yarp to try the interface without a robot".format(e))
+    finder = yarp.ResourceFinder()
+    finder.configure(argv)
+    return finder
+
+
+def findString(options, key, default=None):
+    return options.find(key).toString() if options.check(key) else default
+
+
+def findInt(options, key, default):
+    return options.find(key).asInt32() if options.check(key) else default
+
+
+def findStreams(options):
+    """The addresses given in the options win over the names of the ports."""
+    from python_code.yarpBridge import StreamSource
+    cameraHost = findString(options, "camera_host")
+    streams = {}
+    for name in ("camera", "map"):
+        portName = findString(options, name + "_name")
+        port = findString(options, name + "_port")
+        host = findString(options, name + "_host")
+        if portName is None:
+            host = host or cameraHost
+            if port is None or host is None:
+                sys.exit("Error! Use --{0}_name, or --{0}_port together with --{0}_host".format(name))
+        streams[name] = StreamSource(portName, host, port)
+    return streams
+
+
+def makeRelays(options):
+    if options.check("no_yarp") or options.check("simulate"):
+        return {name: PictureRelay(os.path.join(ABSPATH, "static/images", name + ".png"))
+                for name in ("camera", "map")}
+    return {name: VideoRelay(source) for name, source in findStreams(options).items()}
+
+
+def makeBridge(options):
+    if options.check("no_yarp"):
+        return SimulatedBridge()
+    from python_code.yarpBridge import BridgeError, YarpBridge
+    try:
+        return YarpBridge(navName=findString(options, "nav_click_port", "/webview/navClick:o"),
+                          headName=findString(options, "head_click_port", "/webview/headClick:o"),
+                          mapName=findString(options, "map_click_port", "/webview/mapClick:o"),
+                          micName=findString(options, "mic_port", "/webview/microphone:o"),
+                          audioSource=findString(options, "audio_name"))
+    except BridgeError as e:
+        sys.exit("Error! {0}".format(e))
+
+
+def makeApplication(relays, bridge, hub, broadcaster, users, adminKey, cookieSecret,
+                    audioBufferLen=640, recordPath=None):
+    return Application(
+        [(r"/", IndexHandler, {"audioBufferLen": audioBufferLen}),
+         (r"/control", ControlHandler, {"hub": hub}),
+         (r"/video/(\w+)", VideoHandler, {"relays": relays}),
+         (r"/wsa", AudioInHandler, {"hub": hub, "bridge": bridge, "recordPath": recordPath}),
+         (r"/wsc", AudioOutHandler, {"hub": hub, "bridge": bridge, "broadcaster": broadcaster}),
+         (r"/auth", AuthHandler),
+         (r"/login", LoginHandler),
+         (r"/logout", LogoutHandler),
+         (r"/register", RegisterHandler, {"adminKey": adminKey})],
+        users=users,
+        cookie_secret=cookieSecret,
+        template_path=os.path.join(ABSPATH, "templates"),
+        static_path=os.path.join(ABSPATH, "static"),
+        # Drop the dead connections quickly, so that they do not keep the control of the robot
+        websocket_ping_interval=5,
+        websocket_ping_timeout=10)
+
+
+async def serve(options):
+    recordPath = findString(options, "record_mic")
+    if recordPath is not None and not os.path.isdir(recordPath):
+        sys.exit("Error! The folder for --record_mic does not exist: {0}".format(recordPath))
+    traefik = options.check("traefik")      # a proxy, that takes care of HTTPS
+    port = findInt(options, "server_port", 16001)
+    relays = makeRelays(options)
+
+    data = DataFolder(findString(options, "data_path", defaultDataPath()))
+    ssl = None
+    if not (traefik or options.check("no_ssl")):
+        if options.check("certificates_path"):
+            folder, name = findString(options, "certificates_path"), "host"
+        else:
+            folder, name = data.certificate()
+        name = os.path.join(folder, findString(options, "certificates_name", name))
+        ssl = {"certfile": name + ".crt", "keyfile": name + ".key"}
+    users = UserStore(data.usersFile())
+    adminKey, cookieSecret = data.secret("admin_key", 12), data.secret("cookie_secret")
+
+    bridge = makeBridge(options)
+    hub = ControlHub(bridge)
+    try:
+        broadcaster = AudioBroadcaster(bridge)
+        application = makeApplication(relays, bridge, hub, broadcaster, users, adminKey, cookieSecret,
+                                      findInt(options, "audioBufLen", 640), recordPath)
+        server = HTTPServer(application, ssl_options=ssl, xheaders=traefik)
+        server.listen(port)
+
+        PeriodicCallback(hub.checkTimeout, CONTROL_PERIOD_MS).start()
+        PeriodicCallback(broadcaster.poll, AUDIO_PERIOD_MS).start()
+
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            loop.add_signal_handler(number, stop.set)
+        print("Open {0}://localhost:{1}".format("https" if ssl else "http", port))
+        print("The admin key to register the users is in {0}".format(os.path.join(data.path, "admin_key")))
+        print("Press Ctrl+C to stop", flush=True)
+        await stop.wait()
+        server.stop()
+    finally:
+        hub.shutdown()
+        bridge.close()
+        users.close()
 
 
 if __name__ == "__main__":
-
-    RESFINDER = yarp.ResourceFinder()
-    RESFINDER.configure(sys.argv)
-    createUsersTable(loginDb)
-    commonAUR = ActiveUsersRegister(True,True)
-
-    if RESFINDER.check("server_port"):
-        SERVERPORT = RESFINDER.find("server_port").asInt32()
-
-    if not RESFINDER.check("no_yarp"):
-        NETWORK = yarp.Network()
-        NETWORK.init()
-
-        AUDIOBUFFLEN = RESFINDER.find("audioBufLen").asInt32() if RESFINDER.check("audioBufLen") else AUDIOBUFFLEN
-
-        MICPORT = yarp.BufferedPortSound()
-        NAVCLICKPORT = yarp.Port()
-        MAPCLICKPORT = yarp.Port()
-        HEADCLICKPORT = yarp.Port()
-
-        MICPORTNAME = RESFINDER.find("mic_port").asString() if RESFINDER.check("mic_port") else MICPORTNAME
-        NAVCLICKPORTNAME = RESFINDER.find("nav_click_port").asString() if RESFINDER.check("nav_click_port") else NAVCLICKPORTNAME
-        MAPCLICKPORTNAME = RESFINDER.find("map_click_port").asString() if RESFINDER.check("map_click_port") else MAPCLICKPORTNAME
-        HEADCLICKPORTNAME = RESFINDER.find("head_click_port").asString() if RESFINDER.check("head_click_port") else HEADCLICKPORTNAME
-
-        MICPORT.open(MICPORTNAME)
-        NAVCLICKPORT.open(NAVCLICKPORTNAME)
-        MAPCLICKPORT.open(MAPCLICKPORTNAME)
-        HEADCLICKPORT.open(HEADCLICKPORTNAME)
-
-    if RESFINDER.check("no_ssl") or RESFINDER.check("traefik"):
-        certificates_folder = None
-        certificates_name = None
-    else:
-        certificates_folder = RESFINDER.find("certificates_path").asString() if RESFINDER.check("certificates_path") else certificates_folder
-        certificates_name = RESFINDER.find("certificates_name").asString() if RESFINDER.check("certificates_name") else certificates_name
-    if RESFINDER.check("simulate"):
-        handlersList = [(r'/', IndexHandler,{"inputNetwork": NETWORK,
-                                             "cameraPort": "",
-                                             "mapPort": "",
-                                             "audioPort": "",
-                                             "cameraHost": "",
-                                             "resFinder": None,
-                                             "absPath": ABSPATH,
-                                             "audioBufferLen": AUDIOBUFFLEN,
-                                             "mapHost": "",
-                                             "simulate":True,
-                                             "isSsl": (not RESFINDER.check("no_ssl")) or RESFINDER.check("traefik")}),
-                        (r'/auth',AuthHandler),
-                        (r'/wsa',AudioInHandler,{"soundPort": MICPORT}),
-                        (r'/wsc',AudioOutHandler,{"network": NETWORK, "audioPort": ""}),
-                        (r'/login', LoginHandler,{"absPath": ABSPATH,"aur": commonAUR,"my_db": loginDb}),
-                        (r'/logout', LogoutHandler,{"absPath": ABSPATH,"aur": commonAUR,"my_db": loginDb}),
-                        (r'/register', RegisterHandler,{"absPath": ABSPATH,"aur": commonAUR,"my_db": loginDb,"adminkey": ADMINKEY}),
-                        (r"/static/(.*)", StaticFileHandler,{'path':'static'}),
-                        (r"/ws", NavClickHandler, {"webLock": WEBLOCK,
-                                                   "navPort": NAVCLICKPORT,
-                                                   "headPort": HEADCLICKPORT,
-                                                   "mapPort": MAPCLICKPORT}),
-                        (r"/wsb", ButtonsHandler, {"webLock": WEBLOCK,
-                                                   "navPort": NAVCLICKPORT})]
-    elif not RESFINDER.check("simulate") and NETWORK is not None:
-        MAPPORT = None
-        CAMERAPORT = None
-        AUDIOPORT = None
-        MAPHOST = None
-        CAMERAHOST = None
-
-        if RESFINDER.check("camera_name"):
-            tempConn = yarp.NetworkBase_queryName(RESFINDER.find("camera_name").toString())
-            CAMERAPORT = str(tempConn.getPort())
-            CAMERAHOST = tempConn.getHost()
-        if RESFINDER.check("map_name"):
-            tempConn = yarp.NetworkBase_queryName(RESFINDER.find("map_name").toString())
-            MAPPORT = str(tempConn.getPort())
-            MAPHOST = tempConn.getHost()
-        if RESFINDER.check("audio_name"):
-            AUDIOPORT = RESFINDER.find("audio_name").toString()
-
-        if RESFINDER.check("camera_port"):
-            CAMERAPORT = RESFINDER.find("camera_port").toString()
-        else:
-            if CAMERAPORT is None:
-                print("Error! Camera port not found")
-                sys.exit()
-        if RESFINDER.check("map_port"):
-            MAPPORT = RESFINDER.find("map_port").toString()
-        else:
-            if MAPPORT is None:
-                print("Error! Map port not found")
-                sys.exit()
-        if RESFINDER.check("camera_host"):
-            CAMERAHOST = RESFINDER.find("camera_host").asString()
-        else:
-            if CAMERAHOST is None:
-                print("Error! Camera host not found")
-                sys.exit()
-        if RESFINDER.check("map_host"):
-            MAPHOST = RESFINDER.find("map_host").asString()
-
-        handlersList = [(r'/', IndexHandler,{"inputNetwork": NETWORK,
-                                             "cameraPort": CAMERAPORT,
-                                             "mapPort": MAPPORT,
-                                             "audioPort": AUDIOPORT,
-                                             "cameraHost": CAMERAHOST,
-                                             "resFinder": RESFINDER,
-                                             "absPath": ABSPATH,
-                                             "audioBufferLen": AUDIOBUFFLEN,
-                                             "mapHost": MAPHOST,
-                                             "isSsl": (not RESFINDER.check("no_ssl")) or RESFINDER.check("traefik"),
-                                             "simulate": False}),
-                        (r'/auth',AuthHandler),
-                        (r'/wsa',AudioInHandler,{"soundPort": MICPORT}),
-                        (r'/wsc',AudioOutHandler,{"network": NETWORK, "audioPort": AUDIOPORT}),
-                        (r'/login', LoginHandler,{"absPath": ABSPATH, "aur": commonAUR,"my_db": loginDb}),
-                        (r'/logout', LogoutHandler,{"absPath": ABSPATH,"aur": commonAUR,"my_db": loginDb}),
-                        (r'/register', RegisterHandler,{"absPath": ABSPATH,"aur": commonAUR,"my_db": loginDb,"adminkey": ADMINKEY}),
-                        (r"/static/(.*)", StaticFileHandler,{'path':'static'}),
-                        (r"/ws", NavClickHandler, {"webLock": WEBLOCK,
-                                                   "navPort": NAVCLICKPORT,
-                                                   "headPort": HEADCLICKPORT,
-                                                   "mapPort": MAPCLICKPORT}),
-                        (r"/wsb", ButtonsHandler, {"webLock": WEBLOCK,
-                                                   "navPort": NAVCLICKPORT})]
-    
-    server = CookieServer(handlersList,SERVERPORT,certificates_folder,certificates_name,True,secrets.token_urlsafe())
-
-    def signal_handler(signal, frame):
-        print('exiting')
-        server.stop()
-        print('before exit')
-        sys.exit(0)
-
-    signal.signal(signal.SIGINT, signal_handler)
-    signal.signal(signal.SIGTERM, signal_handler)
-    signal.signal(signal.SIGHUP, signal_handler)
-
-    print('Running on port %d' % SERVERPORT)
-    print('Press Ctrl+C to stop')
-    #signal.pause()
-    server.start()
+    try:
+        asyncio.run(serve(readOptions(sys.argv)))
+    except (AccountError, OSError) as e:
+        sys.exit("Error! {0}".format(e))

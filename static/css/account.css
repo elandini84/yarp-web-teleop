@@ -1,0 +1,25 @@
+.account {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 16px;
+}
+
+.card {
+    display: grid;
+    gap: 16px;
+    width: min(100%, 400px);
+    padding: 32px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+
+.card h1 { font-size: 28px; line-height: 1.2; }
+.card form { display: grid; gap: 16px; }
+.product { color: var(--accent); font-weight: 600; margin-bottom: -12px; }
+.other { color: var(--muted); }
+.message { font-weight: 600; }
+.message.error { color: var(--danger-text); }
+.message.ok { color: var(--ok); }
